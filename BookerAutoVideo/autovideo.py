@@ -21,15 +21,19 @@ def tti(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
     cache = load_tti(hash_)
     if cache: return cache
-    if config['onePic']:
-        img =  open(config['onePic'], 'rb').read()
+    if args.one_pic:
+        img =  open(args.one_pic, 'rb').read()
         save_tti(hash_, img)
         return img
-    img = OpenAIClient.from_args(args).call_tti_retry(
+    tti_client = OpenAIClient(
+        api_key=args.tti_key,
+        base_url=args.tti_host,
+    )
+    img = tti_client.call_tti_retry(
         text=text,
-        model_name=config['ttiModel'],
+        model_name=args.tti_model,
         size=config['ttiSize'],
-        retry=config['ttiRetry'],
+        retry=args.retry,
     )
     if img is None: img = open(config['defaultImg'], 'rb').read()
     save_tti(hash_, img)
