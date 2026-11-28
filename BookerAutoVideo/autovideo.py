@@ -11,6 +11,7 @@ import hashlib
 import argparse
 from .autovideo_config import config
 from .util import *
+from .autovideo_pmt import *
 from .ffmpeg import ffmpeg_cat, ffmpeg_add_srt, ffmpeg_merge_video_audio
 from EpubCrawler.util import request_retry
 import base64
@@ -25,12 +26,23 @@ def tti(text, args):
         img =  open(args.one_pic, 'rb').read()
         save_tti(hash_, img)
         return img
+    oai_client = OpenAIClient.from_args(args)
+    ques = render_prompt(
+        TTI_META_PMT, 
+        text=text,
+        extra=args.tti_command,
+        size=args.tti_size,
+    )
+    tti_pmt = oai_client.ask_chatgpt_retry(
+        ques, args.model, args,
+        ext_cont_block,
+    )
     tti_client = OpenAIClient(
         api_key=args.tti_key,
         base_url=args.tti_host,
     )
     img = tti_client.call_tti_retry(
-        text=text,
+        text=tti_pmt,
         model_name=args.tti_model,
         size=args.tti_size,
         retry=args.retry,
