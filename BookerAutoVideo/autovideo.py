@@ -32,7 +32,7 @@ def tti(text, args):
     img = tti_client.call_tti_retry(
         text=text,
         model_name=args.tti_model,
-        size=config['ttiSize'],
+        size=args.tti_size,
         retry=args.retry,
     )
     if img is None: img = open(config['defaultImg'], 'rb').read()
@@ -122,7 +122,7 @@ def make_video(frames):
 def tr_tts_tti(frame, args):
     text = frame['subtitle']
     frame['audio'] = tts(text)
-    frame['image'] = tti(args.prefix + text + args.suffix, args)
+    frame['image'] = tti(text, args)
 
 def tr_asm_audio_video(frame):
     w, h = config['size']
@@ -186,8 +186,8 @@ def reg_subparser(subparsers):
     parser.add_argument("-r", "--retry", type=int, default=1_000_000, help="times of retry")
     parser.add_argument("-t", "--threads", type=int, default=8, help="num of threads")
     parser.add_argument("-p", "--one-pic", help="whether to use one pic for all frames, and it's path")
-    parser.add_argument("-pf", "--prefix", default='请根据以下内容生成图片，要求手绘风格：', help="tti prompt prefix")
-    parser.add_argument("-sf", "--suffix", default='', help="tti prompt suffix")
+    parser.add_argument("-is", "--tti-size", default='1024x1024', help="TTI size")
+    parser.add_argument("-ic", "--tti-command", default='（无）', help="TTI extra command")
     parser.set_defaults(func=autovideo)
 
     
