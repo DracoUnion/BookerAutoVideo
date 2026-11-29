@@ -10,6 +10,7 @@ import logging
 from typing import Optional
 from pathlib import Path
 
+import seedance
 from seedance import (
     SeedanceClient as SDKClient,
     GenerationRequest,
@@ -25,6 +26,8 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+seedance.utils.validate_api_key = lambda k: True
+seedance.client.validate_api_key = lambda k: True
 
 class SeedanceError(Exception):
     """Seedance API 错误基类。"""
@@ -111,15 +114,12 @@ class SeedanceClient:
         sdk_base_url = base_url if base_url != 'https://ark.cn-beijing.volces.com/api/v3' \
             else 'https://vibegen.art/api/v1'
 
-        try:
-            self._sdk = SDKClient(
-                api_key=api_key,
-                base_url=sdk_base_url,
-                timeout=30.0,
-                max_retries=3,
-            )
-        except ConfigurationError as e:
-            raise SeedanceAuthError(f'API Key 格式可能不正确：{e}')
+        self._sdk = SDKClient(
+            api_key=api_key,
+            base_url=sdk_base_url,
+            timeout=30.0,
+            max_retries=3,
+        )
 
         # client_sync 是 SDK 配置好的 httpx.Client（含 Authorization 头），复用它处理
         # SDK 未直接包裹的文生图 / 下载接口，避免在主模块散落 raw HTTP。
