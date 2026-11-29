@@ -17,6 +17,7 @@ import uuid
 import threading
 import subprocess as subp
 from os import path
+from argparse import Namespace
 
 from flask import Flask, request, jsonify
 from .sencevoice import sencevoice
@@ -33,10 +34,11 @@ _warmup_done = False
 def _asr_results(aud_fname: str):
     """调用 sencevoice，返回 [{'start','end','text','time'}, ...]（秒）。"""
     # sencevoice(args) 依赖 args.fname 与 args.whisper
-    class _Args:
-        fname = aud_fname
-        whisper = _model_dir
-    return sencevoice(_Args())
+    args = Namespace(
+        fname=aud_fname,
+        sencevoice=_model_dir,
+    )
+    return sencevoice(args)
 
 
 def _convert_to_mp3(raw: bytes) -> str:
@@ -116,7 +118,7 @@ def index():
 def sv2api(args):
     """入口：加载模型并启动 Flask 服务。"""
     global _model_dir
-    _model_dir = args.model_path
+    _model_dir = args.sencevoice
     if not path.isdir(_model_dir):
         raise FileNotFoundError(f'SenseVoice 模型目录不存在：{_model_dir}')
 
@@ -142,9 +144,7 @@ def sv2api(args):
 
 def reg_subparser(subparsers):
     parser = subparsers.add_parser('sv2api', help='将 SenseVoice 封装为 OpenAI 兼容 /v1/audio/transcriptions API')
-    parser.add_argument('-m', '--model-path', default=os.environ.get('SENSEVOICE_MODEL_PATH', ''),
-                        help='SenseVoice 模型目录（含 fsmn-vad 子目录）')
-    parser.add_argument('--host', default='0.0.0.0', help='监听地址')
-    parser.add_argument('--port', type=int, default=8000, help='监听端口')
+    parser.add_argument('-lh', '--host', default='0.0.0.0', help='监听地址')
+    parser.add_argument('-lp', '--port', type=int, default=8000, help='监听端口')
     parser.add_argument('-t', '--threads', type=int, default=1, help='保留参数（当前串行）')
     parser.set_defaults(func=sv2api)
