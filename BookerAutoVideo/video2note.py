@@ -140,6 +140,7 @@ def reg_subparser(subparsers):
     parser.add_argument("--right", type=float, default=0, help="right cut 0~1")
     parser.add_argument("--bottom", type=float, default=0, help="bottom cut 0~1")
     parser.add_argument("--top", type=float, default=0, help="top cut 0~1")
+    parser.add_argument("-is", '--img-sim', choices=list(img_sim.keys()), default='pixel_l1')
     parser.set_defaults(
         opti_mode='quant',
         rate=0.2,

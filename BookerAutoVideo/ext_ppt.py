@@ -113,7 +113,8 @@ def calc_diffs(frames, args, diff_func, src_prop='img', diff_prop='diff'):
         frames[-1][diff_prop] = (frames[-1][diff_prop] + 1) / 2
 
 def calc_img_diffs(frames, args):
-    calc_diffs(frames, args, lambda x, y: 1 - pixel_l1_sim(x, y), 'img', 'diff')
+    sim_func = img_sim.get(args.img_sim, pixel_l1_sim)
+    calc_diffs(frames, args, lambda x, y: 1 - sim_func(x, y), 'img', 'diff')
 
 def calc_text_diffs(frames, args):
     calc_diffs(frames, args, lambda x, y: word_ngram_diff(x, y), 'text', 'textDiff')
@@ -293,6 +294,7 @@ def reg_subparser(subparsers):
     parser.add_argument("-d", "--direction", choices=[DIR_F, DIR_B, DIR_T], default=DIR_B, help="the direction used to calc frame diff")
     parser.add_argument("-dt", "--diff-thres", type=float, default=0.1, help="img diff thres")
     parser.add_argument("-t", "--threads", type=int, default=8, help="#threads")
+    parser.add_argument("-is", '--img-sim', choices=list(img_sim.keys()), default='pixel_l1')
     # parser.add_argument("-pt", "--ppt-thres", type=float, default=0.4, help="img ppt thres")
     # parser.add_argument("-m", "--model-path", default=os.environ.get('PPT_MODEL_PATH', ''), help="PPT model path")
     # parser.add_argument("-s", "--batch-size", type=int, default=32, help="batch_size")
