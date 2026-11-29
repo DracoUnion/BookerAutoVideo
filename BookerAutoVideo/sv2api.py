@@ -33,12 +33,11 @@ _warmup_done = False
 
 def _asr_results(aud_fname: str):
     """调用 sencevoice，返回 [{'start','end','text','time'}, ...]（秒）。"""
-    # sencevoice(args) 依赖 args.fname 与 args.whisper
-    args = Namespace(
+    # sencevoice(args) 依赖 args.fname 与 args.sencevoice
+    return sencevoice(Namespace(
         fname=aud_fname,
         sencevoice=_model_dir,
-    )
-    return sencevoice(args)
+    ))
 
 
 def _convert_to_mp3(raw: bytes) -> str:
@@ -124,7 +123,7 @@ def sv2api(args):
 
     # 预加载模型（首次推理较慢，提前 warmup）
     print(f'加载 SenseVoice 模型：{_model_dir}')
-    _Args_warm = type('A', (), {'fname': '', 'whisper': _model_dir})
+    _Args_warm = type('A', (), {'fname': '', 'sencevoice': _model_dir})
     with _lock:
         # 用一个空音频触发模型加载（不实际转写）
         try:
@@ -132,7 +131,7 @@ def sv2api(args):
             wav = gen_blank_audio(0.1, fmt='mp3')
             warm_fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.mp3')
             open(warm_fname, 'wb').write(wav)
-            sencevoice(type('W', (), {'fname': warm_fname, 'whisper': _model_dir}))
+            sencevoice(Namespace(fname=warm_fname, sencevoice=_model_dir))
             safe_remove(warm_fname)
         except Exception as ex:
             print(f'模型预热跳过：{ex}')

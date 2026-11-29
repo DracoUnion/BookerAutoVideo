@@ -53,40 +53,6 @@ def video2txt_file_safe(args):
         raise
     except: traceback.print_exc()
 
-'''
-def whisper_cpp(args):
-    fname = args.fname
-    wav_fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.wav')
-    subp.Popen(
-        ['ffmpeg', '-i', fname, '-vn', '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '2', wav_fname, '-y'],
-        shell=True,
-    ).communicate()
-    if not path.isfile(wav_fname):
-        raise FileNotFoundError(f'{fname} 转换失败')
-    subp.Popen(
-        ['whisper', '-f', wav_fname, '-m', args.whisper, '-t', str(args.threads), '-l', args.lang, '-oj'],
-        shell=True, 
-    ).communicate()
-    json_fname = wav_fname + '.json'
-    if not path.isfile(wav_fname):
-        safe_remove(wav_fname)
-        raise FileNotFoundError(f'{fname} 识别失败')
-    res = json.loads(open(
-        json_fname, 
-        encoding='utf8',
-        errors='ignore',
-    ).read())
-    safe_remove(wav_fname)
-    safe_remove(json_fname)
-    return [
-        {
-            'time': s['offsets']['from'] / 1000,
-            'text': s['text'],
-        } 
-        for s in res['transcription']
-    ]
-'''
-
 def asr(args):
     # 加载缓存
     fname = args.fname
@@ -162,11 +128,6 @@ def reg_subparser(subparsers):
     parser.add_argument("fname", help="file name")
     parser.add_argument("-t", "--threads", type=int, default=8, help="num of threads")
     parser.add_argument("-I", "--no-image", action='store_true', help="whether to not catch screenshots")
-    parser.add_argument(
-        "-w", "--whisper",
-        default=os.environ.get('WHISPER_CPP_MODEL_PATH', ''),
-        help="whisper.cpp model path"
-    )
     parser.add_argument("-MT", "--no-make-note", action='store_true',  help="output raw transcript")
     # parser.add_argument("-l", "--lang", default='zh',  help="language")
     # parser.add_argument("-m", "--model-path", default=os.environ.get('PPT_MODEL_PATH', ''), help="PPT model path")
