@@ -22,6 +22,7 @@ def main():
     seed_key = os.environ.get('SEEDANCE_API_KEY')
     seed_url = os.environ.get('SEEDANCE_BASE_URL')
     seed_model = os.environ.get('SEEDANCE_MODEL', '')
+    sencevoice_model = os.environ.get('SENCEVOICE_MODEL')
 
     parser = argparse.ArgumentParser(prog="BookerAutoVideo", formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-v", "--version", action="version", version=f"PYBP version: {__version__}")
@@ -35,6 +36,7 @@ def main():
     parser.add_argument('-sk', '--seedance-key', default=seed_key, help='Seedance API Key（默认环境变量 SEEDANCE_API_KEY）')
     parser.add_argument('-sh', '--seedance-host', default=seed_url, help='Seedance Base URL（默认环境变量 SEEDANCE_BASE_URL）')
     parser.add_argument('-sm', '--seedance-model', default=seed_model, help='图生视频模型名（默认环境变量 SEEDANCE_MODEL）')
+    parser.add_argument('-sv', '--sencevoice', default=sencevoice_model, help='SenceVoice 模型路径')
     parser.add_argument("-r", "--retry", type=int, default=1_000_000, help="重试次数")
     parser.add_argument("-tm", "--temp", type=float, default=1, help="温度")
     parser.add_argument("-tp", "--top-p", type=float, help="top-p")
