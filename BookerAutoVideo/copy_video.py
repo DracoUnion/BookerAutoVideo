@@ -17,6 +17,7 @@ import time
 from os import path
 from typing import List, Optional
 from copy import deepcopy
+import uuid
 
 import cv2
 from PIL import Image
@@ -384,7 +385,11 @@ class CopyOrchestrator:
         image_model = getattr(self.args, 'image_model', None) \
             or os.environ.get('SEEDANCE_IMAGE_MODEL', 'seedance-image')
 
-        client = create_client_from_args(self.args)
+        tti_client = OpenAIClient(
+            api_key=self.args.tti_key,
+            base_url=self.args.tti_url,
+        )
+        seed_client = create_client_from_args(self.args)
         try:
             # 续跑：已有 image_task 先查状态
             task_id = self.state.image_task.task_id if self.state.image_task else None
@@ -392,18 +397,25 @@ class CopyOrchestrator:
             if task_id and not self.force:
                 logger.info(f'[S4] 发现已有文生图任务 {task_id}，先查状态')
                 try:
-                    image_url = client.wait_image_task(task_id, timeout=60)
+                    image_url = seed_client.wait_image_task(task_id, timeout=60)
                 except Exception as ex:
                     logger.warning(f'[S4] 查询已有任务失败，将重新创建：{ex}')
                     task_id = None
             if not task_id:
                 logger.info(f'[S4] 创建文生图任务：model={image_model}, ratio={ratio}, resolution={resolution}')
-                task_id = client.create_image_task(prompt, ratio=ratio, resolution=resolution, model=image_model)
-                image_url = client.wait_image_task(task_id)
+                task_id = seed_client.create_image_task(prompt, ratio=ratio, resolution=resolution, model=image_model)
+                image_url = seed_client.wait_image_task(task_id)
+                '''
+                image_url = tti_client.call_tti_retry(
+                    text=prompt, 
+                    model_name=self.args.tti_model,
+                    size=resolution,
+                )
+                '''
 
             img_path = path.join(_images_dir(self.video_hash), 'seedance_image_0.jpg')
             _ensure_dir(path.dirname(img_path))
-            client.download_image(image_url, img_path)
+            seed_client.download_image(image_url, img_path)
 
             self.state.image_task = SeedanceImageTask(
                 task_id=task_id, status='succeeded', image_url=image_url,
@@ -411,6 +423,66 @@ class CopyOrchestrator:
                 prompt=prompt, ratio=ratio, resolution=resolution, model=image_model)
             self.state.image_result = ImageResult(
                 task_id=task_id, image_url=image_url, local_path=img_path)
+            write_text(_image_task_path(self.video_hash),
+                       json.dumps(self.state.image_task.model_dump(), ensure_ascii=False, indent=2))
+            logger.info(f'[S4] 文生图完成：{img_path}，耗时 {time.time() - t0:.1f}s')
+        except SeedanceAuthError as ex:
+            logger.error(f'[S4] {ex}')
+            raise SystemExit(EXIT_AUTH)
+        except SeedanceTimeoutError as ex:
+            logger.error(f'[S4] {ex}')
+            self.state.stage = 'done_s4'
+            _save_state(self.state)
+            raise SystemExit(EXIT_POLL_TIMEOUT)
+        except SeedanceError as ex:
+            logger.error(f'[S4] {ex}')
+            raise SystemExit(EXIT_ERROR)
+
+        self.state.stage = 'done_s4'
+        _save_state(self.state)
+        return self.state
+
+    def step_s4_oai(self) -> CopyState:
+        if not self.force and self.state.image_result and \
+                path.isfile(self.state.image_result.local_path) and \
+                path.getsize(self.state.image_result.local_path) > 0:
+            logger.info('[S4] cache hit，复用已生成图片')
+            if self.state.stage in ('init', 'done_s1', 'done_s2', 'done_s3'):
+                self.state.stage = 'done_s4'
+                _save_state(self.state)
+            return self.state
+
+        t0 = time.time()
+        prompt = (self.state.image_prompt.polished_prompt
+                  or self.state.image_prompt.reversed_prompt)
+        ratio = getattr(self.args, 'image_ratio', '16:9')
+        resolution = getattr(self.args, 'image_resolution', '1080p')
+        image_model = getattr(self.args, 'image_model', None) \
+            or os.environ.get('SEEDANCE_IMAGE_MODEL', 'seedance-image')
+
+        tti_client = OpenAIClient(
+            api_key=self.args.tti_key,
+            base_url=self.args.tti_url,
+        )
+        try:
+            logger.info(f'[S4] 创建文生图任务：model={image_model}, ratio={ratio}, resolution={resolution}')
+            task_id = uuid.uuid4().hex
+            image_data = tti_client.call_tti_retry(
+                text=prompt, 
+                model_name=self.args.tti_model,
+                size=resolution,
+            )
+
+            img_path = path.join(_images_dir(self.video_hash), 'seedance_image_0.jpg')
+            _ensure_dir(path.dirname(img_path))
+            open(img_path, 'wb').write(image_data)
+
+            self.state.image_task = SeedanceImageTask(
+                task_id=task_id, status='succeeded', image_url='',
+                created_at=time.time() - t0, updated_at=time.time(),
+                prompt=prompt, ratio=ratio, resolution=resolution, model=image_model)
+            self.state.image_result = ImageResult(
+                task_id=task_id, image_url='', local_path=img_path)
             write_text(_image_task_path(self.video_hash),
                        json.dumps(self.state.image_task.model_dump(), ensure_ascii=False, indent=2))
             logger.info(f'[S4] 文生图完成：{img_path}，耗时 {time.time() - t0:.1f}s')
@@ -687,7 +759,7 @@ class CopyOrchestrator:
             return
 
         # 合流 S4→S7→S8
-        self.step_s4()
+        self.step_s4_oai()
         self.step_s7()
         self.step_s8()
 
