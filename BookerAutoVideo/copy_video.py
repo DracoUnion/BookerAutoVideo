@@ -762,9 +762,6 @@ def reg_subparser(subparsers):
     parser.add_argument('--gen-ratio', default='16:9', choices=['16:9', '9:16', '1:1', '4:3', '3:4'], help='图生视频画幅（默认 16:9）')
     parser.add_argument('--gen-audio', action='store_true', default=True, help='是否生成音频（默认开启）')
     parser.add_argument('--no-gen-audio', action='store_false', dest='gen_audio', help='关闭音频生成')
-    parser.add_argument('--seedance-key', default=None, help='Seedance API Key（默认环境变量 SEEDANCE_API_KEY）')
-    parser.add_argument('--seedance-host', default=None, help='Seedance Base URL（默认环境变量 SEEDANCE_BASE_URL）')
-    parser.add_argument('--seedance-model', default='seedance-2.0', help='图生视频模型名（默认 seedance-2.0）')
     parser.add_argument('--poll-timeout', type=int, default=600, help='轮询超时秒（默认 600）')
     # S8 后期
     parser.add_argument('--subtitle', default=None, help='字幕文件路径（.srt/.ass）')
