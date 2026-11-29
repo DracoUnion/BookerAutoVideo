@@ -22,7 +22,7 @@ def main():
     seed_key = os.environ.get('SEEDANCE_API_KEY')
     seed_url = os.environ.get('SEEDANCE_BASE_URL')
     seed_model = os.environ.get('SEEDANCE_MODEL', '')
-    sencevoice_model = os.environ.get('SENCEVOICE_MODEL')
+    sencevoice_model = os.environ.get('SENCEVOICE_MODEL_PATH')
 
     parser = argparse.ArgumentParser(prog="BookerAutoVideo", formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-v", "--version", action="version", version=f"PYBP version: {__version__}")
