@@ -3,7 +3,7 @@
 音视频自动处理工具，提供文本转视频、语音转文字、关键帧提取、图片分类、视频切分等子命令。
 
 ```bash
-BookerAutoVideo [-h] [-v] [-k KEY] [-H HOST] [-P PROXY] {gen,totxt,ext-kf,clip-test,metric,split} ...
+BookerAutoVideo [-h] [-v] [-k KEY] [-H HOST] [-P PROXY] {gen,note,ext-kf,clip-test,metric,split} ...
 ```
 
 安装后在命令行可使用三个等价命令：`BookerAutoVideo`、`bav`、`auto-video`。
@@ -17,7 +17,7 @@ pip install .
 **外部依赖**（需自行安装并加入 PATH）：
 
 + `ffmpeg` —— 所有音视频处理都基于它
-+ 语音识别模型（SenseVoice）—— `totxt` 子命令的 ASR 引擎，需要 SenseVoice 模型目录（目录内含 `fsmn-vad` 子目录），路径通过 `-w` 或环境变量 `WHISPER_CPP_MODEL_PATH` 指定
++ 语音识别模型（SenseVoice）—— `note` 子命令的 ASR 引擎，需要 SenseVoice 模型目录（目录内含 `fsmn-vad` 子目录），路径通过 `-w` 或环境变量 `SENCEVOICE_MODEL_PATH` 指定
 
 ## 全局参数
 
@@ -28,6 +28,7 @@ pip install .
 | `-k KEY, --key KEY` | OpenAI API Key，默认取环境变量 `OPENAI_API_KEY` |
 | `-H HOST, --host HOST` | API 地址，默认取环境变量 `OPENAI_BASE_URL` |
 | `-P PROXY, --proxy PROXY` | 代理 |
+| `-sv, --sencevoice` | 语音识别模型目录（SenseVoice，含 `fsmn-vad`），默认环境变量`SENCEVOICE_MODEL_PATH` |
 
 ## gen —— 文本转视频
 
@@ -57,12 +58,12 @@ BookerAutoVideo -k $OPENAI_API_KEY gen story.md
 BookerAutoVideo gen story.md -m dall-e-3 -t 4
 ```
 
-## totxt —— 音视频转文字
+## note —— 音视频转文字
 
 把音频或视频转成带时间轴排版的 Markdown，视频还会提取关键帧图片插入文档。
 
 ```bash
-BookerAutoVideo totxt <fname> [options]
+BookerAutoVideo note <fname> [options]
 ```
 
 + **输入**：音频/视频文件，或一个目录（会逐个处理目录内的媒体文件）
@@ -75,7 +76,6 @@ BookerAutoVideo totxt <fname> [options]
 | `fname` | — | 文件名或目录（必填） |
 | `-t, --threads` | `8` | 线程数 |
 | `-I, --no-image` | `False` | 不抓取视频截图，仅做语音识别 |
-| `-w, --whisper` | `WHISPER_CPP_MODEL_PATH` | 语音识别模型目录（SenseVoice，含 `fsmn-vad`） |
 | `-l, --lang` | `zh` | 语言 |
 | `-m, --model-path` | `PPT_MODEL_PATH` | 人像/景物过滤模型路径 |
 | `-s, --batch-size` | `32` | 模型推理批大小 |
@@ -88,8 +88,8 @@ BookerAutoVideo totxt <fname> [options]
 示例：
 
 ```bash
-BookerAutoVideo totxt video.mp4 -w D:\src\SenseVoiceSmall
-BookerAutoVideo totxt lectures/              # 批量处理整个目录
+BookerAutoVideo note video.mp4 -w D:\src\SenseVoiceSmall
+BookerAutoVideo note lectures/              # 批量处理整个目录
 ```
 
 ## ext-kf —— 关键帧提取
@@ -180,6 +180,6 @@ BookerAutoVideo split lecture.mp4 1h30m    # 每段 1 小时 30 分钟
 | `OPENAI_API_KEY` | `-k` 的默认值 |
 | `OPENAI_BASE_URL` | `-H` 的默认值 |
 | `OPENAI_TTI_MODEL` | `gen -m` 的默认值 |
-| `WHISPER_CPP_MODEL_PATH` | `totxt -w` 的默认值 |
-| `PPT_MODEL_PATH` | `totxt` / `ext-kf -m` 的默认值 |
+| `SENCEVOICE_MODEL_PATH` | `-sv` 的默认值 |
+| `PPT_MODEL_PATH` | `note` / `ext-kf -m` 的默认值 |
 | `CLIP_PATH` | `clip-test -m` 的默认值 |
