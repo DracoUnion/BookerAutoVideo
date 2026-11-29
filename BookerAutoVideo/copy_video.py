@@ -16,6 +16,7 @@ import logging
 import time
 from os import path
 from typing import List, Optional
+from copy import deepcopy
 
 import cv2
 from PIL import Image
@@ -41,7 +42,7 @@ from .seedance import (
     SeedanceAuthError, SeedanceTimeoutError, SeedanceError,
     create_client_from_args,
 )
-from .sensevoice import transcribe_video, SenseVoiceError
+from .sencevoice import sencevoice
 from .ffmpeg_post import post_process
 
 logger = logging.getLogger(__name__)
@@ -440,19 +441,14 @@ class CopyOrchestrator:
             return self.state
 
         logger.info('[S5] SenseVoice 提取文案')
-        try:
-            transcript = transcribe_video(
-                self.args.VIDEO,
-                language=getattr(self.args, 'asr_language', 'zh'),
-                model=getattr(self.args, 'sensevoice_model', None)
-                    or os.environ.get('SENSEVOICE_MODEL', 'sensevoice-small'),
-                key=getattr(self.args, 'sensevoice_key', None),
-                host=getattr(self.args, 'sensevoice_host', None),
-            )
-        except SenseVoiceError as ex:
-            logger.error(f'[S5] {ex}')
-            raise SystemExit(EXIT_ASR_FAIL)
-
+        asr_args = deepcopy(self.args)
+        asr_args.fname = self.args.VIDEO
+        asr_res = sencevoice(asr_args)
+        transcript = Transcript(
+            text=' '.join(r.get('text', '') for r in asr_res).strip(),
+            language=self.args.asr_language,
+            segments=asr_res,
+        )
         self.state.transcript = transcript
         write_text(_transcript_path(self.video_hash), transcript.text)
         logger.info(f'[S5] 文案提取完成（{len(transcript.text)} 字）')
@@ -747,11 +743,6 @@ def reg_subparser(subparsers):
     parser.add_argument('--image-model', default='seedance-image', help='Seedance 文生图模型名（默认 seedance-image）')
     parser.add_argument('--image-ratio', default='16:9', choices=['16:9', '9:16', '1:1', '4:3', '3:4'], help='文生图画幅（默认 16:9）')
     parser.add_argument('--image-resolution', default='1080p', choices=['480p', '720p', '1080p'], help='文生图分辨率（默认 1080p）')
-    # S5 ASR
-    parser.add_argument('--sensevoice-key', default=None, help='SenseVoice API Key（默认环境变量 SENSEVOICE_API_KEY）')
-    parser.add_argument('--sensevoice-host', default=None, help='SenseVoice Base URL（默认环境变量 SENSEVOICE_BASE_URL）')
-    parser.add_argument('--sensevoice-model', default='sensevoice-small', help='SenseVoice 模型名/本地目录（默认 sensevoice-small）')
-    parser.add_argument('--asr-language', default='zh', help='ASR 语言（默认 zh）')
     # S6 改写
     parser.add_argument('--rewrite-requirement', default=None, help='文案改写要求（文件路径或直接文本，缺省用内置模板）')
     parser.add_argument('--no-rewrite', action='store_true', help='跳过 S6，直接使用原始文案')
