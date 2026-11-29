@@ -340,9 +340,7 @@ class CopyOrchestrator:
         if not getattr(self.args, 'no_polish', False) and tmodel:
             logger.info(f'[S3] 调用文本模型 {tmodel} 润色提示词')
             polish_user = render_prompt(
-                POLISH_USER_PMT, reversed_prompt=reversed_prompt,
-                image_ratio=getattr(self.args, 'image_ratio', '16:9'),
-                image_resolution=getattr(self.args, 'image_resolution', '1080p'))
+                POLISH_USER_PMT, reversed_prompt=reversed_prompt)
             try:
                 polished = self.client.call_llm_retry(
                     [{'role': 'system', 'content': POLISH_SYSTEM_PMT},
@@ -357,8 +355,7 @@ class CopyOrchestrator:
 
         self.state.image_prompt = ImagePromptResult(
             reversed_prompt=reversed_prompt, polished_prompt=polished,
-            image_ratio=getattr(self.args, 'image_ratio', '16:9'),
-            image_resolution=getattr(self.args, 'image_resolution', '1080p'))
+            image_ratio=getattr(self.args, 'image_ratio', '16:9'))
         write_text(_reversed_prompt_path(self.video_hash), polished)
         logger.info(f'[S3] 逆向文生图提示词已生成（{len(polished)} 字），耗时 {time.time() - t0:.1f}s')
         self.state.stage = 'done_s3'
@@ -387,7 +384,7 @@ class CopyOrchestrator:
 
         tti_client = OpenAIClient(
             api_key=self.args.tti_key,
-            base_url=self.args.tti_url,
+            base_url=self.args.tti_host,
         )
         seed_client = create_client_from_args(self.args)
         try:
@@ -455,22 +452,18 @@ class CopyOrchestrator:
         t0 = time.time()
         prompt = (self.state.image_prompt.polished_prompt
                   or self.state.image_prompt.reversed_prompt)
-        ratio = getattr(self.args, 'image_ratio', '16:9')
-        resolution = getattr(self.args, 'image_resolution', '1080p')
-        image_model = getattr(self.args, 'image_model', None) \
-            or os.environ.get('SEEDANCE_IMAGE_MODEL', 'seedance-image')
 
         tti_client = OpenAIClient(
             api_key=self.args.tti_key,
-            base_url=self.args.tti_url,
+            base_url=self.args.tti_host,
         )
         try:
-            logger.info(f'[S4] 创建文生图任务：model={image_model}, ratio={ratio}, resolution={resolution}')
+            logger.info(f'[S4] 创建文生图任务：model={self.args.tti_model}, size={self.args.image_size}')
             task_id = uuid.uuid4().hex
             image_data = tti_client.call_tti_retry(
                 text=prompt, 
                 model_name=self.args.tti_model,
-                size=resolution,
+                size=self.args.image_size,
             )
 
             img_path = path.join(_images_dir(self.video_hash), 'seedance_image_0.jpg')
@@ -480,7 +473,7 @@ class CopyOrchestrator:
             self.state.image_task = SeedanceImageTask(
                 task_id=task_id, status='succeeded', image_url='',
                 created_at=time.time() - t0, updated_at=time.time(),
-                prompt=prompt, ratio=ratio, resolution=resolution, model=image_model)
+                prompt=prompt, ratio=ratio, resolution=size, model=image_model)
             self.state.image_result = ImageResult(
                 task_id=task_id, image_url='', local_path=img_path)
             write_text(_image_task_path(self.video_hash),
@@ -809,9 +802,7 @@ def reg_subparser(subparsers):
     parser.add_argument('--vision-detail', choices=['low', 'high'], default='low', help='OpenAI 图片 detail（默认 low）')
     parser.add_argument('--keep-frames', action='store_true', help='保留全部采样帧（日志详情）')
     # S4 文生图
-    parser.add_argument('--image-model', default='seedance-image', help='Seedance 文生图模型名（默认 seedance-image）')
-    parser.add_argument('--image-ratio', default='16:9', choices=['16:9', '9:16', '1:1', '4:3', '3:4'], help='文生图画幅（默认 16:9）')
-    parser.add_argument('--image-resolution', default='1080p', choices=['480p', '720p', '1080p'], help='文生图分辨率（默认 1080p）')
+    parser.add_argument('--image-size', default='1024x1024', help='文生图尺寸（默认 1024x1024）')
     # S6 改写
     parser.add_argument('--rewrite-requirement', default=None, help='文案改写要求（文件路径或直接文本，缺省用内置模板）')
     parser.add_argument('--no-rewrite', action='store_true', help='跳过 S6，直接使用原始文案')

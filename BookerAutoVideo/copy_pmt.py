@@ -90,10 +90,6 @@ POLISH_USER_PMT = '''
 【原始逆向提示词】
 {reversed_prompt}
 
-【目标生成参数】
-- 画幅：{image_ratio}
-- 分辨率：{image_resolution}
-
 请输出润色后的最终文生图提示词。
 '''.strip()
 
