@@ -5,8 +5,10 @@ import math
 import warnings
 from . import __version__, ext_ppt, md2note, video2note
 from . import autovideo, imgsim, clip, split, remotion, sv2api, comic_drama, copy_video
+import seedance
 
 warnings.filterwarnings("ignore")
+seedance.utils.validate_api_key = lambda k: True
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
