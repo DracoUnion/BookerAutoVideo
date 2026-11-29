@@ -18,6 +18,7 @@ from os import path
 from typing import List, Optional
 from copy import deepcopy
 import uuid
+import tempfile
 
 import cv2
 from PIL import Image
@@ -69,11 +70,6 @@ def _ensure_dir(d: str) -> str:
     return d
 
 
-def _copy_data_dir() -> str:
-    """复刻数据根目录：data/copy/（规范化绝对路径）。"""
-    return path.normpath(path.join(path.dirname(__file__), '..', 'data', 'copy'))
-
-
 def _video_hash(video_path: str) -> str:
     """计算视频文件 sha256 前 16 位，作缓存键。"""
     h = hashlib.sha256()
@@ -84,7 +80,7 @@ def _video_hash(video_path: str) -> str:
 
 
 def _stage_dir(video_hash: str) -> str:
-    return path.join(_copy_data_dir(), video_hash)
+    return path.join(tempfile.gettempdir(), 'autovideo_copy', video_hash)
 
 
 def _state_path(video_hash: str) -> str:
@@ -457,13 +453,15 @@ class CopyOrchestrator:
             api_key=self.args.tti_key,
             base_url=self.args.tti_host,
         )
+        tti_model = self.args.tti_model
+        tti_size = self.args.image_size
         try:
-            logger.info(f'[S4] 创建文生图任务：model={self.args.tti_model}, size={self.args.image_size}')
+            logger.info(f'[S4] 创建文生图任务：model={tti_model}, size={tti_size}')
             task_id = uuid.uuid4().hex
             image_data = tti_client.call_tti_retry(
                 text=prompt, 
-                model_name=self.args.tti_model,
-                size=self.args.image_size,
+                model_name=tti_model,
+                size=tti_size,
             )
 
             img_path = path.join(_images_dir(self.video_hash), 'seedance_image_0.jpg')
@@ -473,7 +471,7 @@ class CopyOrchestrator:
             self.state.image_task = SeedanceImageTask(
                 task_id=task_id, status='succeeded', image_url='',
                 created_at=time.time() - t0, updated_at=time.time(),
-                prompt=prompt, ratio=ratio, resolution=size, model=image_model)
+                prompt=prompt, ratio=tti_size, resolution=tti_size, model=tti_model)
             self.state.image_result = ImageResult(
                 task_id=task_id, image_url='', local_path=img_path)
             write_text(_image_task_path(self.video_hash),
