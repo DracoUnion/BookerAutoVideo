@@ -491,7 +491,7 @@ class OpenAIClient:
     ):
         logger.debug(f'tti: %s', json_dump_model(text))
         sdk = self._build_client()
-        if 'gpt-image' in model_name and ref_img:
+        if ref_img:
             ref_img_b64 = base64.b64encode(ref_img).decode('ascii')
             extra_body = {
                 "image": f"data:image/png;base64,{ref_img_b64}",
