@@ -173,10 +173,10 @@ class CopyOrchestrator:
 
     def __init__(self, args):
         self.args = args
-        if not path.isfile(args.VIDEO):
-            logger.error(f'视频文件不存在：{args.VIDEO}')
+        if not path.isfile(args.fname):
+            logger.error(f'视频文件不存在：{args.fname}')
             raise SystemExit(EXIT_ERROR)
-        self.video_hash = _video_hash(args.VIDEO)
+        self.video_hash = _video_hash(args.fname)
         self.state = _load_state(self.video_hash)
         self.client = OpenAIClient.from_args(args)
         self.force = bool(getattr(args, 'force', False))
@@ -190,7 +190,7 @@ class CopyOrchestrator:
     def _fresh_state(self) -> CopyState:
         return CopyState(
             video_hash=self.video_hash, stage='init',
-            meta=VideoMeta(path=self.args.VIDEO, fps=0.0, total_frames=0,
+            meta=VideoMeta(path=self.args.fname, fps=0.0, total_frames=0,
                            duration=0.0, width=0, height=0),
         )
 
@@ -205,7 +205,7 @@ class CopyOrchestrator:
             return self.state
 
         t0 = time.time()
-        video_path = self.args.VIDEO
+        video_path = self.args.fname
         info = ffmpeg_get_info(video_path)
         fps = info.get('fps', 0.0) or 0.0
         duration = info.get('duration', 0.0) or 0.0
@@ -441,12 +441,9 @@ class CopyOrchestrator:
             return self.state
 
         logger.info('[S5] SenseVoice 提取文案')
-        asr_args = deepcopy(self.args)
-        asr_args.fname = self.args.VIDEO
-        asr_res = sencevoice(asr_args)
+        asr_res = sencevoice(self.args)
         transcript = Transcript(
             text=' '.join(r.get('text', '') for r in asr_res).strip(),
-            language=self.args.asr_language,
             segments=asr_res,
         )
         self.state.transcript = transcript
@@ -656,8 +653,8 @@ class CopyOrchestrator:
 
     def run(self):
         logger.info(self.args)
-        if not path.isfile(self.args.VIDEO):
-            logger.error(f'视频文件不存在：{self.args.VIDEO}')
+        if not path.isfile(self.args.fname):
+            logger.error(f'视频文件不存在：{self.args.fname}')
             raise SystemExit(EXIT_ERROR)
         vmodel = getattr(self.args, 'vmodel', None) or getattr(self.args, 'model', None)
         if not vmodel:
@@ -730,7 +727,7 @@ def reg_subparser(subparsers):
         'copy',
         help='视频复刻：抽帧 → 关键帧 → 逆向文生图提示词 → Seedance 文生图/图生视频 → ffmpeg 后期',
     )
-    parser.add_argument('VIDEO', help='参考视频路径')
+    parser.add_argument('fname', help='参考视频路径')
     parser.add_argument('-o', '--out', default='output/copy', help='输出目录（默认 output/copy）')
     # S1/S2
     parser.add_argument('--sample-fps', type=float, default=1.0, help='初筛抽帧频率（帧/秒，默认 1.0）')
