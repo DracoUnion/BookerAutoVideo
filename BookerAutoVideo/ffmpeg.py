@@ -253,6 +253,5 @@ def gen_blank_audio(nsec, sr=22050, fmt='wav'):
         audio = ffmpeg_conv_fmt(audio, 'wav', fmt)
     return audio
 
-
 def audio_len(data):
     return ffmpeg_get_info(data)['duration']
