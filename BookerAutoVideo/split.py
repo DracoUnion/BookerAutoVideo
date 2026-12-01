@@ -44,7 +44,7 @@ def split(args):
             '-c', 'copy', ofname
         ]
         print(cmd)
-        subp.Popen(cmd, shell=True, stdin=subp.PIPE).communicate()
+        subp.Popen(cmd, shell=is_windows(), stdin=subp.PIPE).communicate()
 
 def reg_subparser(subparsers):
     parser = subparsers.add_parser("split", help="split video")

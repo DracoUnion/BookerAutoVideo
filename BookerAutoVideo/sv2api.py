@@ -21,7 +21,7 @@ from argparse import Namespace
 
 from flask import Flask, request, jsonify
 from .sencevoice import sencevoice
-from .util import safe_mkdir, safe_remove
+from .util import is_windows, safe_remove
 
 app = Flask('sv2api')
 
@@ -49,7 +49,7 @@ def _convert_to_mp3(raw: bytes) -> str:
         'ffmpeg', '-i', src,
         '-vn', '-acodec', 'libmp3lame',
         mp3, '-y',
-    ], shell=True, stdin=subp.PIPE).communicate()
+    ], shell=is_windows(), stdin=subp.PIPE).communicate()
     safe_remove(src)
     if not path.isfile(mp3) or not path.getsize(mp3):
         raise RuntimeError(f'音频转换失败（请确认已安装 ffmpeg）')

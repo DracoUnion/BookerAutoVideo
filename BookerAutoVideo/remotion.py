@@ -7,7 +7,7 @@ import subprocess as subp
 from os import path
 from typing import List
 
-from .util import safe_mkdir, safe_remove, is_video, write_text
+from .util import safe_mkdir, is_windows, is_video, write_text
 from .remotion_agent import RemotionAgent
 from .remotion_models import RemotionFile
 
@@ -19,14 +19,14 @@ logger = logging.getLogger(__name__)
 
 
 def _run(cmd: str, cwd: str):
-    """运行命令（Windows 下 npx/npm 需 shell=True），记录日志。
+    """运行命令（Windows 下 npx/npm 需 shell=is_windows()），记录日志。
 
     以字节捕获输出，用 UTF-8（回退 GBK）解码，避免子进程输出含 CJK/emoji
     时因 Windows 默认 GBK 解码抛 UnicodeDecodeError。
     """
     logger.info(f'cmd: {cmd}')
     r = subp.run(
-        cmd, cwd=cwd, shell=True,
+        cmd, cwd=cwd, shell=is_windows(),
         stdout=subp.PIPE, stderr=subp.STDOUT,
         encoding='utf-8', errors='ignore',
         text=True,

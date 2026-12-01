@@ -31,7 +31,7 @@ def sencevoice(args):
             aud_fname,
         ]
         print(args)
-        subp.Popen(args, shell=True, stdin=subp.PIPE).communicate()
+        subp.Popen(args, shell=is_windows(), stdin=subp.PIPE).communicate()
         if not path.isfile(aud_fname):
             raise FileNotFoundError(f'{aud_fname} 转换失败')
     else:

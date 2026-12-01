@@ -143,7 +143,7 @@ def edgetts_cli(
         '-v', voice, '--write-media', fname,
     ]
     print(f'cmd: {cmd}')
-    subp.Popen(cmd, shell=True).communicate()
+    subp.Popen(cmd, shell=is_windows()).communicate()
     res = open(fname, 'rb').read()
     safe_remove(fname)
     return res
@@ -538,3 +538,6 @@ def rec_code_block(md: str, blocks: List[str]) -> str:
     for i, b in enumerate(blocks):
         md = md.replace(f'[PRE{i}]', b)
     return md
+
+def is_windows():
+    return sys.platform == 'win32'

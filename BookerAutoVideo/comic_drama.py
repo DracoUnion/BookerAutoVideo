@@ -31,7 +31,7 @@ def _run(cmd: str, cwd: str):
     """运行命令，字节捕获 + UTF-8 解码（避免 Windows 默认 GBK 解码崩溃）。"""
     logger.info(f'cmd: {cmd}')
     r = subp.run(
-        cmd, cwd=cwd, shell=True,
+        cmd, cwd=cwd, shell=is_windows(),
         stdout=subp.PIPE, stderr=subp.STDOUT,
         encoding='utf-8', errors='ignore', text=True,
     )
