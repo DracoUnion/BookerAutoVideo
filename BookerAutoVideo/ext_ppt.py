@@ -11,6 +11,7 @@ from os import path
 from imgyaso import adathres, adathres_bts
 from .util import *
 from .imgsim import *
+from .ffmpeg import *
 import easyocr
 import PIL
 from .clip import *
