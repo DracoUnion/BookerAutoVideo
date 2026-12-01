@@ -12,7 +12,8 @@ import subprocess as subp
 from os import path
 from typing import List, Dict, Optional
 
-from .util import safe_mkdir, safe_remove, safe_rmdir, is_video, is_pic, write_text, read_text, ffmpeg_get_info
+from .util import safe_mkdir, safe_remove, safe_rmdir, is_windows, is_pic, write_text, read_text, ffmpeg_get_info
+from .ffmpeg import *
 from .ffmpeg import ffmpeg_cat
 from .comic_drama_agent import ComicDramaAgent
 from .comic_drama_models import (
