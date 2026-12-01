@@ -19,7 +19,6 @@ from os import path
 from typing import *
 import yaml
 from pydantic import BaseModel, parse_obj_as, ValidationError
-from .ffmpeg import ffmpeg_cat, ffmpeg_conv_fmt, ffmpeg_get_info
 
 DATA_DIR = path.join(tempfile.gettempdir(), 'autovideo')
 
@@ -292,19 +291,6 @@ def gen_mono_color(w, h, bgr):
     img[:, :] = bgr
     img = cv2.imencode('.png', img, [cv2.IMWRITE_PNG_COMPRESSION, 9])[1]
     return bytes(img)
-
-def audio_len(data):
-    return ffmpeg_get_info(data)['duration']
-
-
-def gen_blank_audio(nsec, sr=22050, fmt='wav'):
-    audio = np.zeros(int(nsec * sr), dtype=np.uint8)
-    bio = BytesIO()
-    wavfile.write(bio, sr, audio)
-    audio = bio.getvalue()
-    if fmt != 'wav':
-        audio = ffmpeg_conv_fmt(audio, 'wav', fmt)
-    return audio
     
 def md2lines(cont):
     # 去掉代码块

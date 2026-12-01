@@ -5,6 +5,8 @@ import subprocess  as subp
 import tempfile
 import uuid
 import os
+from io import BytesIO
+from scipy.io import wavfile
 import shutil
 import cv2
 import numpy as np
@@ -239,3 +241,18 @@ def slice_video_noaud(video, nsec, fps=0):
     imgs, fps = get_video_imgs(video, fps)
     count = nsec * fps
     video = imgs2video(imgs[:count], fps)
+
+
+
+def gen_blank_audio(nsec, sr=22050, fmt='wav'):
+    audio = np.zeros(int(nsec * sr), dtype=np.uint8)
+    bio = BytesIO()
+    wavfile.write(bio, sr, audio)
+    audio = bio.getvalue()
+    if fmt != 'wav':
+        audio = ffmpeg_conv_fmt(audio, 'wav', fmt)
+    return audio
+
+
+def audio_len(data):
+    return ffmpeg_get_info(data)['duration']
