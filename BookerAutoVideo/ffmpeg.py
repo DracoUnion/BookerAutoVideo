@@ -1,3 +1,4 @@
+import math
 from os import path
 import re
 import subprocess  as subp
@@ -5,7 +6,9 @@ import tempfile
 import uuid
 import os
 import shutil
-from .util import is_windows
+import cv2
+import numpy as np
+from .util import is_windows, safe_remove, get_img_size, resize_img_blur
 
 def _safe_mkdir(dir):
     try: os.mkdir(dir)
@@ -146,3 +149,93 @@ def ffmpeg_get_info(video, fmt='mp4'):
         _safe_remove(fname)
     return info
     
+
+
+def repeat_video_nsec(video, total):
+    nsec = ffmpeg_get_info(video)['duration']
+    if total == nsec:
+        return video
+    elif total < nsec:
+        return slice_video_noaud(video, total)
+    nrepeat = int(total // nsec)
+    new_len = total / nrepeat
+    multi = nsec / new_len
+    one_video = speedup_video_noaud(video, multi)
+    return ffmpeg_cat([one_video] * nrepeat)
+
+    
+def get_video_imgs(video, fps=0):
+    if isinstance(video, bytes):
+        fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.mp4')
+        open(fname, 'wb').write(video)
+    else:
+        fname = video
+    
+    info = ffmpeg_get_info(fname)
+    fps = fps or info['fps']
+    
+    cap = cv2.VideoCapture(fname) 
+    if not cap.isOpened():
+        raise Exception(f'无法打开文件 {fname}')
+    tm = 0
+    total = info['duration']
+    imgs = []
+    while tm < total:
+        cap.set(cv2.CAP_PROP_POS_MSEC, tm * 1000)
+        succ, img = cap.read()
+        if not succ: break
+        imgs.append(img)
+        tm += 1 / fps
+    
+    cap.release()
+    if isinstance(video, bytes):
+        safe_remove(fname)
+    return imgs, fps
+
+
+def resize_video_noaud(video, nw, nh, fps=0, mode='wrap'):
+    assert mode in ['wrap', 'fill']
+    imgs, fps = get_video_imgs(video, fps)
+    imgs = [resize_img_blur(img, nw, nh) for img in imgs]
+    video = imgs2video(imgs, fps)
+    return video
+
+
+def imgs2video(imgs, fps=30):
+    ofname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.mp4')
+    fmt = cv2.VideoWriter_fourcc('M', 'P', '4', 'V')
+    w, h = get_img_size(imgs[0])
+    vid = cv2.VideoWriter(ofname, fmt, fps, [w, h])
+    for img in imgs:
+        if isinstance(img, bytes):
+            img = cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR)
+        vid.write(img)
+    vid.release()
+    res = open(ofname, 'rb').read()
+    safe_remove(ofname)
+    return res
+ 
+ 
+def img_nsec_2video(img, nsec, fps=30):
+    count = math.ceil(fps * nsec)
+    imgs = [img] * count
+    return imgs2video(imgs, fps)
+   
+def imgs_nsecs_2video(imgs, nsecs, fps=30):
+    if isinstance(nsecs, int):
+        nsecs = [nsecs] * len(imgs)
+    assert len(imgs) == len(nsecs)
+    counts = [math.ceil(fps * nsec) for nsec in nsecs]
+    imgs = sum([[img] * count for img, count in zip(imgs, counts)])
+    return imgs2video(imgs, fps)
+
+def speedup_video_noaud(video, multi, fps=0):
+    imgs, fps = get_video_imgs(video, fps)
+    imgs = [imgs[int(i)] for i in np.arange(0, len(imgs), multi)]
+    video = imgs2video(imgs, fps)
+    return video
+    
+def slice_video_noaud(video, nsec, fps=0):
+    imgs, fps = get_video_imgs(video, fps)
+    count = nsec * fps
+    video = imgs2video(imgs[:count], fps)
