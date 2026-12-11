@@ -50,10 +50,12 @@ class PixabayClient:
             raise ValueError(
                 'Pixabay API Key 未配置（-pk/--pixabay-key 或环境变量 PIXABAY_API_KEY）')
         logger.debug(f'pixabay: {text}')
+        # Pixabay 的 per_page 合法范围是 3~200（不能为 1），取最小值即可；
+        # 命中结果按相关度排序，取 hits[0] 即最匹配的一张
         params = {
             'key': self.api_key,
             'q': text,
-            'per_page': 1,
+            'per_page': 3,
             'image_type': 'photo',
         }
         r = requests.get(self.base_url, params=params,
