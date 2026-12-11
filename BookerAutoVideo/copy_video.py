@@ -19,6 +19,7 @@ from typing import List, Optional
 from copy import deepcopy
 import uuid
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import cv2
 from PIL import Image
@@ -32,12 +33,14 @@ from .ffmpeg import *
 from .copy_models import (
     VideoMeta, Keyframe, CopyState,
     ImagePromptResult, ImageResult, Transcript, RewriteResult,
+    RedrawnKeyframe,
     SeedanceImageTask, SeedanceVideoTask, PostConfig,
 )
 from .copy_pmt import (
     REVERSE_IMAGE_SYSTEM_PMT, POLISH_SYSTEM_PMT, POLISH_USER_PMT,
+    REVERSE_SINGLE_FRAME_SYSTEM_PMT,
     REWRITE_SYSTEM_PMT, REWRITE_USER_PMT, DEFAULT_REWRITE_REQUIREMENT,
-    render_prompt, build_vision_content,
+    render_prompt, build_vision_content, build_single_frame_content,
 )
 from .openai import OpenAIClient
 from .seedance import (
@@ -288,7 +291,7 @@ class CopyOrchestrator:
         _save_state(self.state)
         return self.state
 
-    # ── S3 逆向文生图提示词 ─────────────────────────────────
+    # ── S3 逐关键帧逆向文生图提示词（并发）────────────────────
 
     @staticmethod
     def _is_vision_unsupported(ex: Exception) -> bool:
@@ -297,9 +300,16 @@ class CopyOrchestrator:
             or ('multimodal' in msg) or ('vision' in msg and 'not support' in msg)
 
     def step_s3(self) -> CopyState:
-        if not self.force and self._done('done_s3', 'done_s4', 'done_s5',
-                                         'done_s6', 'done_s7', 'done_s8'):
-            logger.info('[S3] cache hit，跳过逆向提示词')
+        """S3 逐关键帧逆向文生图提示词（多线程并发）。
+
+        对每个关键帧单独调用视觉模型逆向出该帧的文生图提示词（可选文本模型润色），
+        结果写入 redrawn_keyframes[].prompt，供 S4 参考原帧重绘。
+        """
+        rks = self.state.redrawn_keyframes
+        if (not self.force and self._done('done_s3', 'done_s4', 'done_s5',
+                                          'done_s6', 'done_s7', 'done_s8')
+                and rks and all(rk.prompt for rk in rks)):
+            logger.info('[S3] cache hit，跳过关键帧逆向提示词')
             return self.state
 
         t0 = time.time()
@@ -308,189 +318,137 @@ class CopyOrchestrator:
             logger.error('未配置视觉模型：请传入 -vm/--vmodel（或回退的 -m/--model）')
             raise SystemExit(EXIT_ERROR)
 
+        # 对齐 redrawn_keyframes 与关键帧（首次或 --force 时按关键帧重建）
+        if self.force or not rks or len(rks) != len(self.state.keyframes):
+            rks = self.state.redrawn_keyframes = [
+                RedrawnKeyframe(index=kf.index, time=kf.time, src_path=kf.path)
+                for kf in self.state.keyframes
+            ]
+        if not rks:
+            logger.error('[S3] 无关键帧，无法逆向提示词')
+            raise SystemExit(EXIT_ERROR)
+
+        workers = int(getattr(self.args, 'workers', 4)) or 1
         detail = getattr(self.args, 'vision_detail', 'low')
-        content = build_vision_content(self.state.keyframes, self.state.meta.duration, detail)
-        msgs = [
-            {'role': 'system', 'content': REVERSE_IMAGE_SYSTEM_PMT},
-            {'role': 'user', 'content': content},
-        ]
-        logger.info(f'[S3] 调用视觉模型 {vmodel} 逆向文生图提示词，关键帧 {len(self.state.keyframes)} 帧')
-        try:
-            reversed_prompt = self.client.call_llm_retry(
+        duration = self.state.meta.duration
+        no_polish = getattr(self.args, 'no_polish', False)
+        tmodel = getattr(self.args, 'model', None)
+        logger.info(f'[S3] 逐关键帧逆向文生图提示词：视觉模型 {vmodel}，并发 {workers}，关键帧 {len(rks)} 帧')
+
+        def _reverse_one(rk):
+            content = build_single_frame_content(rk.src_path, rk.index, rk.time, duration, detail)
+            msgs = [
+                {'role': 'system', 'content': REVERSE_SINGLE_FRAME_SYSTEM_PMT},
+                {'role': 'user', 'content': content},
+            ]
+            prompt = self.client.call_llm_retry(
                 msgs, vmodel, retry=getattr(self.args, 'retry', 10),
                 temp=getattr(self.args, 'temp', 1),
                 max_tokens=getattr(self.args, 'max_tokens', None),
                 extra_body=getattr(self.args, 'extra_body', None),
-            )
+            ).strip()
+            # 可选润色（-m 文本模型，--no-polish 关闭）
+            if not no_polish and tmodel:
+                try:
+                    polish_user = render_prompt(POLISH_USER_PMT, reversed_prompt=prompt)
+                    polished = self.client.call_llm_retry(
+                        [{'role': 'system', 'content': POLISH_SYSTEM_PMT},
+                         {'role': 'user', 'content': polish_user}],
+                        tmodel, retry=getattr(self.args, 'retry', 10),
+                        temp=getattr(self.args, 'temp', 1),
+                        max_tokens=getattr(self.args, 'max_tokens', None),
+                        extra_body=getattr(self.args, 'extra_body', None),
+                    ).strip()
+                    if polished:
+                        prompt = polished
+                except Exception as ex:
+                    logger.warning(f'[S3] 关键帧 {rk.index} 润色失败，使用原始提示词：{ex}')
+            rk.prompt = prompt
+            logger.info(f'[S3] 关键帧 {rk.index}（t={rk.time:.2f}s）逆向提示词完成（{len(prompt)} 字）')
+            return rk
+
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = [ex.submit(_reverse_one, rk) for rk in rks]
+                for f in as_completed(futs):
+                    f.result()
+        except SystemExit:
+            raise
         except Exception as ex:
             if self._is_vision_unsupported(ex):
                 logger.error(f'[S3] 视觉模型「{vmodel}」不支持图片输入，请更换支持多模态的模型（-vm）')
                 raise SystemExit(EXIT_VISION_NO_IMAGE)
             raise
 
-        reversed_prompt = reversed_prompt.strip()
-
-        # 可选润色（-m 文本模型，--no-polish 关闭）
-        polished = reversed_prompt
-        tmodel = getattr(self.args, 'model', None)
-        if not getattr(self.args, 'no_polish', False) and tmodel:
-            logger.info(f'[S3] 调用文本模型 {tmodel} 润色提示词')
-            polish_user = render_prompt(
-                POLISH_USER_PMT, reversed_prompt=reversed_prompt)
-            try:
-                polished = self.client.call_llm_retry(
-                    [{'role': 'system', 'content': POLISH_SYSTEM_PMT},
-                     {'role': 'user', 'content': polish_user}],
-                    tmodel, retry=getattr(self.args, 'retry', 10),
-                    temp=getattr(self.args, 'temp', 1),
-                    max_tokens=getattr(self.args, 'max_tokens', None),
-                    extra_body=getattr(self.args, 'extra_body', None),
-                ).strip()
-            except Exception as ex:
-                logger.warning(f'[S3] 润色失败，使用原始提示词：{ex}')
-
+        # 合并落盘（兼容旧读法与 dry-run 展示）
+        merged = '\n\n'.join(f'[{rk.index}] {rk.prompt}' for rk in rks)
+        write_text(_reversed_prompt_path(self.video_hash), merged)
         self.state.image_prompt = ImagePromptResult(
-            reversed_prompt=reversed_prompt, polished_prompt=polished,
+            reversed_prompt=merged, polished_prompt=merged,
             image_ratio=getattr(self.args, 'image_ratio', '16:9'))
-        write_text(_reversed_prompt_path(self.video_hash), polished)
-        logger.info(f'[S3] 逆向文生图提示词已生成（{len(polished)} 字），耗时 {time.time() - t0:.1f}s')
+        logger.info(f'[S3] 关键帧逆向提示词完成：{len(rks)} 帧，耗时 {time.time() - t0:.1f}s')
         self.state.stage = 'done_s3'
         _save_state(self.state)
         return self.state
 
-    # ── S4 Seedance 文生图 ──────────────────────────────────
+
+    # ── S4 关键帧参考原图重绘（并发）────────────────────────────
 
     def step_s4(self) -> CopyState:
-        if not self.force and self.state.image_result and \
-                path.isfile(self.state.image_result.local_path) and \
-                path.getsize(self.state.image_result.local_path) > 0:
-            logger.info('[S4] cache hit，复用已生成图片')
-            if self.state.stage in ('init', 'done_s1', 'done_s2', 'done_s3'):
-                self.state.stage = 'done_s4'
-                _save_state(self.state)
+        """S4 逐关键帧参考原图重绘（多线程并发）。
+
+        每个关键帧以其原始帧为参考图（ref_img），用 S3 逆向出的提示词重绘一张
+        新图，结果写入 redrawn_keyframes[].local_path。全部重绘图随后作为参考图
+        传入 S7 视频生成。
+        """
+        rks = self.state.redrawn_keyframes
+        if (not self.force and self._done('done_s4', 'done_s5', 'done_s6', 'done_s7', 'done_s8')
+                and rks and all(rk.local_path and path.isfile(rk.local_path)
+                                 and path.getsize(rk.local_path) > 0 for rk in rks)):
+            logger.info('[S4] cache hit，复用已重绘关键帧')
             return self.state
 
-        t0 = time.time()
-        prompt = (self.state.image_prompt.polished_prompt
-                  or self.state.image_prompt.reversed_prompt)
-        ratio = getattr(self.args, 'image_ratio', '16:9')
-        resolution = getattr(self.args, 'image_resolution', '1080p')
-        image_model = getattr(self.args, 'image_model', None) \
-            or os.environ.get('SEEDANCE_IMAGE_MODEL', 'seedance-image')
-
-        tti_client = OpenAIClient(
-            api_key=self.args.tti_key,
-            base_url=self.args.tti_host,
-        )
-        seed_client = create_client_from_args(self.args)
-        try:
-            # 续跑：已有 image_task 先查状态
-            task_id = self.state.image_task.task_id if self.state.image_task else None
-            image_url = None
-            if task_id and not self.force:
-                logger.info(f'[S4] 发现已有文生图任务 {task_id}，先查状态')
-                try:
-                    image_url = seed_client.wait_image_task(task_id, timeout=60)
-                except Exception as ex:
-                    logger.warning(f'[S4] 查询已有任务失败，将重新创建：{ex}')
-                    task_id = None
-            if not task_id:
-                logger.info(f'[S4] 创建文生图任务：model={image_model}, ratio={ratio}, resolution={resolution}')
-                task_id = seed_client.create_image_task(prompt, ratio=ratio, resolution=resolution, model=image_model)
-                image_url = seed_client.wait_image_task(task_id)
-                '''
-                image_url = tti_client.call_tti_retry(
-                    text=prompt, 
-                    model_name=self.args.tti_model,
-                    size=resolution,
-                )
-                '''
-
-            img_path = path.join(_images_dir(self.video_hash), 'seedance_image_0.jpg')
-            _ensure_dir(path.dirname(img_path))
-            seed_client.download_image(image_url, img_path)
-
-            self.state.image_task = SeedanceImageTask(
-                task_id=task_id, status='succeeded', image_url=image_url,
-                created_at=time.time() - t0, updated_at=time.time(),
-                prompt=prompt, ratio=ratio, resolution=resolution, model=image_model)
-            self.state.image_result = ImageResult(
-                task_id=task_id, image_url=image_url, local_path=img_path)
-            write_text(_image_task_path(self.video_hash),
-                       json.dumps(self.state.image_task.model_dump(), ensure_ascii=False, indent=2))
-            logger.info(f'[S4] 文生图完成：{img_path}，耗时 {time.time() - t0:.1f}s')
-        except SeedanceAuthError as ex:
-            logger.error(f'[S4] {ex}')
-            raise SystemExit(EXIT_AUTH)
-        except SeedanceTimeoutError as ex:
-            logger.error(f'[S4] {ex}')
-            self.state.stage = 'done_s4'
-            _save_state(self.state)
-            raise SystemExit(EXIT_POLL_TIMEOUT)
-        except SeedanceError as ex:
-            logger.error(f'[S4] {ex}')
-            raise SystemExit(EXIT_ERROR)
-
-        self.state.stage = 'done_s4'
-        _save_state(self.state)
-        return self.state
-
-    def step_s4_oai(self) -> CopyState:
-        if not self.force and self.state.image_result and \
-                path.isfile(self.state.image_result.local_path) and \
-                path.getsize(self.state.image_result.local_path) > 0:
-            logger.info('[S4] cache hit，复用已生成图片')
-            if self.state.stage in ('init', 'done_s1', 'done_s2', 'done_s3'):
-                self.state.stage = 'done_s4'
-                _save_state(self.state)
-            return self.state
+        if not rks:
+            raise RuntimeError('S3 未生成关键帧逆向提示词，无法进行 S4 重绘')
 
         t0 = time.time()
-        prompt = (self.state.image_prompt.polished_prompt
-                  or self.state.image_prompt.reversed_prompt)
-
+        workers = int(getattr(self.args, 'workers', 4)) or 1
         tti_client = OpenAIClient(
             api_key=self.args.tti_key,
             base_url=self.args.tti_host,
         )
         tti_model = self.args.tti_model
         tti_size = self.args.image_size
+        imgs_dir = _images_dir(self.video_hash)
+        _ensure_dir(imgs_dir)
+        logger.info(f'[S4] 逐关键帧参考原图重绘：模型={tti_model}, size={tti_size}, 并发={workers}, 关键帧 {len(rks)} 帧')
+
+        def _redraw_one(rk):
+            with open(rk.src_path, 'rb') as fh:
+                ref_bytes = fh.read()
+            img_data = tti_client.call_tti_retry(
+                text=rk.prompt, model_name=tti_model, size=tti_size, ref_img=ref_bytes)
+            if not img_data:
+                raise SeedanceError(f'关键帧 {rk.index} 重绘失败：模型未返回图片数据')
+            local = path.join(imgs_dir, f'redrawn_{rk.index:03d}.jpg')
+            with open(local, 'wb') as fh:
+                fh.write(img_data)
+            rk.local_path = local
+            logger.info(f'[S4] 关键帧 {rk.index}（t={rk.time:.2f}s）重绘完成：{local} ({len(img_data)} bytes)')
+            return rk
+
         try:
-            logger.info(f'[S4] 创建文生图任务：model={tti_model}, size={tti_size}')
-            task_id = uuid.uuid4().hex
-            image_data = tti_client.call_tti_retry(
-                text=prompt, 
-                model_name=tti_model,
-                size=tti_size,
-            )
-
-            img_path = path.join(_images_dir(self.video_hash), 'seedance_image_0.jpg')
-            _ensure_dir(path.dirname(img_path))
-            open(img_path, 'wb').write(image_data)
-
-            self.state.image_task = SeedanceImageTask(
-                task_id=task_id, status='succeeded', image_url='',
-                created_at=time.time() - t0, updated_at=time.time(),
-                prompt=prompt, ratio=tti_size, resolution=tti_size, model=tti_model)
-            self.state.image_result = ImageResult(
-                task_id=task_id, image_url='', local_path=img_path)
-            write_text(_image_task_path(self.video_hash),
-                       json.dumps(self.state.image_task.model_dump(), ensure_ascii=False, indent=2))
-            logger.info(f'[S4] 文生图完成：{img_path}，耗时 {time.time() - t0:.1f}s')
-        except SeedanceAuthError as ex:
-            logger.error(f'[S4] {ex}')
-            raise SystemExit(EXIT_AUTH)
-        except SeedanceTimeoutError as ex:
-            logger.error(f'[S4] {ex}')
-            self.state.stage = 'done_s4'
-            _save_state(self.state)
-            raise SystemExit(EXIT_POLL_TIMEOUT)
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = [ex.submit(_redraw_one, rk) for rk in rks]
+                for f in as_completed(futs):
+                    f.result()
         except SeedanceError as ex:
             logger.error(f'[S4] {ex}')
             raise SystemExit(EXIT_ERROR)
 
         self.state.stage = 'done_s4'
         _save_state(self.state)
+        logger.info(f'[S4] 关键帧重绘完成：{len(rks)} 帧，耗时 {time.time() - t0:.1f}s')
         return self.state
 
     # ── S5 SenseVoice 提取文案 ──────────────────────────────
@@ -586,8 +544,13 @@ class CopyOrchestrator:
             return self.state
 
         t0 = time.time()
-        if not self.state.image_result or not path.isfile(self.state.image_result.local_path):
-            raise RuntimeError('S4 未生成图片，无法进行 S7 图生视频')
+        # 所有重绘关键帧作为参考图传入视频生成 API
+        ref_images = [
+            rk.local_path for rk in (self.state.redrawn_keyframes or [])
+            if rk.local_path and path.isfile(rk.local_path)
+        ]
+        if not ref_images:
+            raise RuntimeError('S4 未生成重绘关键帧，无法进行 S7 图生视频')
 
         prompt = self.state.rewrite_result.rewritten_text if self.state.rewrite_result \
             else self.state.transcript.text
@@ -609,17 +572,18 @@ class CopyOrchestrator:
                     logger.warning(f'[S7] 查询已有任务失败，将重新创建：{ex}')
                     task_id = None
             if not task_id:
-                logger.info(f'[S7] 创建图生视频任务：duration={duration}s, ratio={ratio}')
+                logger.info(f'[S7] 创建图生视频任务：duration={duration}s, ratio={ratio}, 参考图 {len(ref_images)} 张')
                 task_id = client.create_video_task(
-                    self.state.image_result.local_path, prompt,
-                    duration=duration, resolution=resolution, ratio=ratio, audio=audio, model=model)
+                    prompt,
+                    duration=duration, resolution=resolution, ratio=ratio,
+                    audio=audio, model=model, ref_images=ref_images)
                 video_url = client.wait_video_task(task_id)
 
             self.state.video_task = SeedanceVideoTask(
                 task_id=task_id, status='succeeded', video_url=video_url,
                 created_at=time.time() - t0, updated_at=time.time(),
                 prompt=prompt, duration=duration, resolution=resolution,
-                ratio=ratio, model=model, audio=audio)
+                ratio=ratio, model=model, audio=audio, ref_images=ref_images)
             write_text(_video_task_path(self.video_hash),
                        json.dumps(self.state.video_task.model_dump(), ensure_ascii=False, indent=2))
             logger.info(f'[S7] 图生视频完成：{video_url}，耗时 {time.time() - t0:.1f}s')
@@ -750,7 +714,7 @@ class CopyOrchestrator:
             return
 
         # 合流 S4→S7→S8
-        self.step_s4_oai()
+        self.step_s4()
         self.step_s7()
         self.step_s8()
 
@@ -760,16 +724,22 @@ class CopyOrchestrator:
         out_dir = getattr(self.args, 'out', 'output/copy')
         _ensure_dir(out_dir)
         prompt_out = _out_fname(out_dir, self.video_hash, '.image_prompt.txt')
-        write_text(prompt_out, self.state.image_prompt.polished_prompt
-                   or self.state.image_prompt.reversed_prompt)
+        rks = self.state.redrawn_keyframes
+        if rks:
+            prompt_text = '\n\n'.join(f'[关键帧 {rk.index}] {rk.prompt}' for rk in rks)
+        elif self.state.image_prompt:
+            prompt_text = self.state.image_prompt.polished_prompt or self.state.image_prompt.reversed_prompt
+        else:
+            prompt_text = ''
+        write_text(prompt_out, prompt_text)
         transcript_out = _out_fname(out_dir, self.video_hash, '.transcript.txt')
         if self.state.transcript:
             write_text(transcript_out, self.state.transcript.text)
         rewritten_out = _out_fname(out_dir, self.video_hash, '.rewritten.txt')
         if self.state.rewrite_result:
             write_text(rewritten_out, self.state.rewrite_result.rewritten_text)
-        logger.info(f'[dry-run] 文生图提示词：{prompt_out}')
-        logger.info(f'[dry-run] 提示词内容：\n{self.state.image_prompt.polished_prompt or self.state.image_prompt.reversed_prompt}')
+        logger.info(f'[dry-run] 关键帧逆向提示词：{prompt_out}')
+        logger.info(f'[dry-run] 提示词内容：\n{prompt_text}')
         if self.state.rewrite_result:
             logger.info(f'[dry-run] 改写文案：{rewritten_out}')
             logger.info(f'[dry-run] 改写文案内容：\n{self.state.rewrite_result.rewritten_text}')
@@ -801,6 +771,7 @@ def reg_subparser(subparsers):
     parser.add_argument('--keep-frames', action='store_true', help='保留全部采样帧（日志详情）')
     # S4 文生图
     parser.add_argument('--image-size', default='1024x1024', help='文生图尺寸（默认 1024x1024）')
+    parser.add_argument('--workers', type=int, default=4, help='S3/S4 关键帧逆向与重绘的并发线程数（默认 4）')
     # S6 改写
     parser.add_argument('--rewrite-requirement', default=None, help='文案改写要求（文件路径或直接文本，缺省用内置模板）')
     parser.add_argument('--no-rewrite', action='store_true', help='跳过 S6，直接使用原始文案')

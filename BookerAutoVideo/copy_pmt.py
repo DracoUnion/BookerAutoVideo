@@ -64,6 +64,24 @@ REVERSE_IMAGE_USER_PMT = '''
 '''.strip()
 
 
+# ── S3 单帧逆向文生图提示词（逐关键帧，重绘参考图）────────────────
+
+REVERSE_SINGLE_FRAME_SYSTEM_PMT = '''
+你是一名 AI 绘画提示词逆向工程师。用户提供同一段视频中的某一关键帧画面。
+请逆向还原一段可直接用于 Seedance 文生图/图生视频模型的提示词，要求：
+1. 描述主体、服饰、姿态、构图、场景、背景、光线与色调、渲染风格；
+2. 画面风格需能与其他关键帧自然衔接；
+3. 只输出最终提示词，中文为主，必要时保留英文风格关键词，不要任何解释。
+'''.strip()
+
+
+REVERSE_SINGLE_FRAME_USER_PMT = '''
+【视频时长】{duration} 秒
+【当前关键帧】第 {index} 帧（t={time}s）
+请逆向还原该关键帧画面的文生图提示词。
+'''.strip()
+
+
 # ── 关键帧详情模板（每帧一个，含 data URL） ──────────────────────
 
 KEYFRAME_DETAIL_TMPL = '''
@@ -190,3 +208,19 @@ def build_vision_content(keyframes: List, duration: float, detail: str = 'low') 
             'image_url': {'url': data_url, 'detail': detail},
         })
     return content
+
+
+def build_single_frame_content(frame_path: str, index: int, time_sec: float,
+                              duration: float, detail: str = 'low') -> list:
+    """构建单帧逆向的视觉模型 content（text + 单张 image_url）。
+
+    用于逐关键帧逆向文生图提示词（S3 并发）。纯函数，便于单测。
+    """
+    text = render_prompt(
+        REVERSE_SINGLE_FRAME_USER_PMT,
+        duration=f'{duration:.1f}', index=index, time=f'{time_sec:.2f}',
+    )
+    return [
+        {'type': 'text', 'text': text},
+        {'type': 'image_url', 'image_url': {'url': image_to_data_url(frame_path), 'detail': detail}},
+    ]

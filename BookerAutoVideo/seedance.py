@@ -24,7 +24,7 @@ import base64
 import mimetypes
 import logging
 import uuid
-from typing import Optional
+from typing import List, Optional
 from pathlib import Path
 
 import requests
@@ -245,22 +245,48 @@ class SeedanceClient:
 
     def create_video_task(
         self,
-        image_path_or_url: str,
         prompt: str,
+        *,
         duration: int = 8,
         resolution: str = '1080p',
         ratio: str = '16:9',
         audio: bool = True,
         model: Optional[str] = None,
+        first_frame: Optional[str] = None,
+        ref_images: Optional[List[str]] = None,
+        max_ref_images: int = 9,
     ) -> str:
-        """创建图生视频任务（首帧生视频），返回方舟真实任务 id。"""
-        model_id = _resolve_model(model, self.model)
-        image_ref = _to_image_ref(image_path_or_url)
+        """创建图生视频任务，返回方舟真实任务 id。
 
-        content = [
-            {'type': 'text', 'text': prompt},
-            {'type': 'image_url', 'image_url': {'url': image_ref}, 'role': 'first_frame'},
-        ]
+        Args:
+            prompt: 视频提示词（改写文案）
+            first_frame: 可选首帧图（URL / 本地路径 / data URI），role=first_frame
+            ref_images: 参考图列表（URL / 本地路径 / data URI），每项 role=reference_image。
+                通常传入所有重绘关键帧。数量超过 max_ref_images（默认 9，Seedance 2.0
+                参考图上限）时截断并告警。
+        本地文件路径在此自动转 data URI，隔离在各模块外。
+        """
+        model_id = _resolve_model(model, self.model)
+
+        content: List[dict] = [{'type': 'text', 'text': prompt}]
+        if first_frame:
+            content.append({
+                'type': 'image_url',
+                'image_url': {'url': _to_image_ref(first_frame)},
+                'role': 'first_frame',
+            })
+
+        refs = list(ref_images or [])
+        if len(refs) > max_ref_images:
+            logger.warning(f'参考图数量 {len(refs)} 超过上限 {max_ref_images}，截断')
+            refs = refs[:max_ref_images]
+        for ref in refs:
+            content.append({
+                'type': 'image_url',
+                'image_url': {'url': _to_image_ref(ref)},
+                'role': 'reference_image',
+            })
+
         payload = {
             'model': model_id,
             'content': content,
@@ -271,8 +297,9 @@ class SeedanceClient:
             'watermark': False,
         }
 
-        logger.info(f'创建 Seedance 图生视频任务：model={model_id}, duration={duration}s, ratio={ratio}, resolution={resolution}')
-        logger.debug(f'提示词：{prompt[:200]}... 图片引用：{image_ref[:80]}...')
+        logger.info(f'创建 Seedance 图生视频任务：model={model_id}, duration={duration}s, '
+                    f'ratio={ratio}, 参考图 {len(refs)} 张, 首帧 {"是" if first_frame else "否"}')
+        logger.debug(f'提示词：{prompt[:200]}...')
 
         try:
             resp = self._http.post(

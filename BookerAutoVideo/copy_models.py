@@ -33,8 +33,18 @@ class ImagePromptResult(BaseModel):
     image_resolution: Optional[str] = Field(default=None, description='建议分辨率')
 
 
+class RedrawnKeyframe(BaseModel):
+    """S3/S4 关键帧逆向重绘产出：单帧逆向提示词 + 以原帧为参考图的重绘图。"""
+    index: int = Field(..., description='关键帧序号（对应 Keyframe.index）')
+    time: float = Field(..., description='关键帧时间戳（秒）')
+    src_path: str = Field(..., description='原始关键帧图片路径（重绘时作参考图）')
+    prompt: str = Field(default='', description='该帧逆向文生图提示词（S3 填充）')
+    image_url: str = Field(default='', description='重绘图 URL（远端生成时；本地图生成为空）')
+    local_path: str = Field(default='', description='重绘图本地保存路径（S4 填充）')
+
+
 class ImageResult(BaseModel):
-    """S4 Seedance 文生图产出。"""
+    """S4 Seedance 文生图产出（旧单图路径，保留以兼容旧 state）。"""
     task_id: str = Field(..., description='文生图任务 ID')
     image_url: str = Field(..., description='生成图片 URL')
     local_path: str = Field(..., description='图片本地保存路径')
@@ -81,6 +91,7 @@ class SeedanceVideoTask(BaseModel):
     ratio: str = Field(..., description='画幅比例')
     model: str = Field(..., description='生成模型名称')
     audio: bool = Field(..., description='是否生成音频')
+    ref_images: List[str] = Field(default_factory=list, description='作为参考图传入的重绘关键帧本地路径列表')
 
 
 class PostConfig(BaseModel):
@@ -99,6 +110,7 @@ class CopyState(BaseModel):
     keyframes: list[Keyframe] = Field(default_factory=list, description='关键帧列表')
     image_prompt: ImagePromptResult | None = Field(default=None, description='S3 逆向文生图提示词')
     image_result: ImageResult | None = Field(default=None, description='S4 文生图结果')
+    redrawn_keyframes: list[RedrawnKeyframe] = Field(default_factory=list, description='S3/S4 关键帧逆向重绘结果列表（每帧一条）')
     transcript: Transcript | None = Field(default=None, description='S5 SenseVoice 原始文案')
     rewrite_result: RewriteResult | None = Field(default=None, description='S6 改写文案')
     image_task: SeedanceImageTask | None = Field(default=None, description='S4 文生图任务记录')
