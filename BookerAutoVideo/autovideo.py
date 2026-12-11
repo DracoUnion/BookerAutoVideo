@@ -1,3 +1,4 @@
+import logging
 import yaml
 import os
 from os import path
@@ -17,8 +18,8 @@ from .ffmpeg import ffmpeg_cat, ffmpeg_add_srt, ffmpeg_merge_video_audio
 from EpubCrawler.util import request_retry
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from .openai import OpenAIClient
-from .pixabay import PixabayClient
+from .openai import OpenAIClient, logger as oai_logger
+from .pixabay import PixabayClient, logger as pb_logger
 
 def tti(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
@@ -169,6 +170,9 @@ def update_config(args):
     config['ttiModel'] = args.model
 
 def autovideo(args):
+    if args.debug:
+        oai_logger.setLevel(logging.DEBUG)
+        pb_logger.setLevel(logging.DEBUG)
     update_config(args)
     ext = extname(args.fname)
     if ext not in ['md', 'txt']:
