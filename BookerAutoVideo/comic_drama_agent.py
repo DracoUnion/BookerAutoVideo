@@ -33,6 +33,10 @@ class ComicDramaAgent:
         self.asset_dir = path.join(self.pj_dir, 'asset')
         os.makedirs(self.asset_dir, exist_ok=True)
         self.oa = OpenAIClient.from_args(args)
+        self.tti_client = OpenAIClient(
+            api_key=self.args.tti_key,
+            base_url=self.args.tti_host,
+        )
 
     def _cache(self, prefix: str, key: str, ext: str = '.yaml') -> str:
         return path.join(self.asset_dir, f'{prefix}_{key}{ext}')
@@ -107,7 +111,7 @@ class ComicDramaAgent:
         """文生图（call_tti_retry，OpenAI 图像接口）。无模型时返回 None 由编排器兜底。"""
         if not self.tt_model:
             return None
-        return self.oa.call_tti_retry(prompt, self.tt_model, size=size, retry=self.args.retry)
+        return self.tti_client.call_tti_retry(prompt, self.tt_model, size=size, retry=self.args.retry)
 
     # ── 模块 3：关键帧 ────────────────────────────────────────
 
