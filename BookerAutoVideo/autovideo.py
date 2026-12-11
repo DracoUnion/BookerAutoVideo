@@ -18,6 +18,7 @@ from EpubCrawler.util import request_retry
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from .openai import OpenAIClient
+from .pixabay import PixabayClient
 
 def tti(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
@@ -28,22 +29,36 @@ def tti(text, args):
         save_tti(hash_, img)
         return img
     oai_client = OpenAIClient.from_args(args)
-    ques = render_prompt(
-        TTI_META_PMT, 
-        text=text,
-        extra=args.tti_command,
-        size=args.tti_size,
-    )
-    tti_pmt = oai_client.ask_chatgpt_retry(
-        ques, args.model, args,
-        ext_cont_block,
-    )
-    tti_client = OpenAIClient(
-        api_key=args.tti_key,
-        base_url=args.tti_host,
-    )
+    if getattr(args, 'pixabay', False):
+        # Pixabay 图片检索：先用 LLM 从文本提取英文检索关键词，再用 PixabayClient 取图
+        ques = render_prompt(
+            PSE_KEYWORD_PMT,
+            text=text,
+            extra=args.tti_command,
+        )
+        query = oai_client.ask_chatgpt_retry(
+            ques, args.model, args,
+            ext_cont_block,
+        ).strip() or text
+        tti_client = PixabayClient(api_key=args.pixabay_key)
+    else:
+        # 文生图：先用 LLM 把文章内容转写为文生图提示词，再用 OpenAIClient 生成
+        ques = render_prompt(
+            TTI_META_PMT,
+            text=text,
+            extra=args.tti_command,
+            size=args.tti_size,
+        )
+        query = oai_client.ask_chatgpt_retry(
+            ques, args.model, args,
+            ext_cont_block,
+        )
+        tti_client = OpenAIClient(
+            api_key=args.tti_key,
+            base_url=args.tti_host,
+        )
     img = tti_client.call_tti_retry(
-        text=tti_pmt,
+        text=query,
         model_name=args.tti_model,
         size=args.tti_size,
         retry=args.retry,
@@ -201,6 +216,7 @@ def reg_subparser(subparsers):
     parser.add_argument("-p", "--one-pic", help="whether to use one pic for all frames, and it's path")
     parser.add_argument("-is", "--tti-size", default='1024x1024', help="TTI size")
     parser.add_argument("-ic", "--tti-command", default='（无）', help="TTI extra command")
+    parser.add_argument("-pb", "--pixabay", action="store_true", help="使用 Pixabay 图片检索替代文生图生成图片（需 -pk/--pixabay-key）")
     parser.set_defaults(func=autovideo)
 
     
