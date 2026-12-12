@@ -484,28 +484,8 @@ class OpenAIClient:
 
     # ── 文生图 ────────────────────────────────────────
 
-    def call_tti(
-        self, text, model_name,
-        size='1024x1024',
-        ref_img: Optional[bytes]=None,
-    ):
-        logger.debug(f'tti: %s', json_dump_model(text))
-        sdk = self._build_client()
-        if ref_img:
-            ref_img_b64 = base64.b64encode(ref_img).decode('ascii')
-            extra_body = {
-                "image": f"data:image/png;base64,{ref_img_b64}",
-            }
-        else:
-            extra_body = {}
-        img_data = sdk.images.generate(
-            model=model_name,
-            size=size,
-            prompt=text,
-            response_format='b64_json',
-            n=1,
-            extra_body=extra_body,
-        ).data[0]
+    def _save_img_data(self, img_data):
+        """从 images 接口返回项中提取图片字节（b64_json 优先，退化为 url 下载）。"""
         if getattr(img_data, 'b64_json', None):
             return base64.b64decode(img_data.b64_json)
         elif getattr(img_data, 'url', None):
@@ -513,15 +493,66 @@ class OpenAIClient:
         else:
             raise ValueError('API 未返回数据')
 
+    def call_tti(
+        self, text, model_name,
+        size='1024x1024',
+    ):
+        logger.debug(f'tti: %s', json_dump_model(text))
+        sdk = self._build_client()
+        img_data = sdk.images.generate(
+            model=model_name,
+            size=size,
+            prompt=text,
+            response_format='b64_json',
+            n=1,
+        ).data[0]
+        return self._save_img_data(img_data)
+
     def call_tti_retry(
         self, text, model_name,
         size='1024x1024',
-        ref_img: Optional[bytes]=None,
         retry=10, nothrow=True,
     ):
         for i in range(retry):
             try:
-                return self.call_tti(text, model_name, size, ref_img)
+                return self.call_tti(text, model_name, size)
+            except KeyboardInterrupt:
+                raise
+            except Exception as ex:
+                logger.debug(f'OpenAI retry {i+1}: {str(ex)}')
+                if i == retry - 1 and not nothrow: raise ex
+
+    # ── 图生图 ────────────────────────────────────────
+
+    def call_iti(
+        self, text, model_name,
+        ref_imgs: List[bytes],
+        size='1024x1024',
+    ):
+        """图生图：以 ref_imgs 列表为参考图，调用 images.edit 接口重绘。"""
+        if not ref_imgs:
+            raise ValueError('图生图需要至少一张参考图')
+        logger.debug(f'iti: %s ({len(ref_imgs)} refs)', json_dump_model(text))
+        sdk = self._build_client()
+        img_data = sdk.images.edit(
+            model=model_name,
+            image=ref_imgs,
+            prompt=text,
+            size=size,
+            response_format='b64_json',
+            n=1,
+        ).data[0]
+        return self._save_img_data(img_data)
+
+    def call_iti_retry(
+        self, text, model_name,
+        ref_imgs: List[bytes],
+        size='1024x1024',
+        retry=10, nothrow=True,
+    ):
+        for i in range(retry):
+            try:
+                return self.call_iti(text, model_name, ref_imgs, size)
             except KeyboardInterrupt:
                 raise
             except Exception as ex:

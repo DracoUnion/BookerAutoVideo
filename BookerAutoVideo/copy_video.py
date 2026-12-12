@@ -397,7 +397,8 @@ class CopyOrchestrator:
     def step_s4(self) -> CopyState:
         """S4 逐关键帧参考原图重绘（多线程并发）。
 
-        每个关键帧以其原始帧为参考图（ref_img），用 S3 逆向出的提示词重绘一张
+        每个关键帧以其原始帧为参考图（ref_imgs），用 S3 逆向出的提示词调 images.edit
+        重绘一张
         新图，结果写入 redrawn_keyframes[].local_path。全部重绘图随后作为参考图
         传入 S7 视频生成。
         """
@@ -426,8 +427,9 @@ class CopyOrchestrator:
         def _redraw_one(rk):
             with open(rk.src_path, 'rb') as fh:
                 ref_bytes = fh.read()
-            img_data = tti_client.call_tti_retry(
-                text=rk.prompt, model_name=tti_model, size=tti_size, ref_img=ref_bytes)
+            img_data = tti_client.call_iti_retry(
+                text=rk.prompt, model_name=tti_model, size=tti_size,
+                ref_imgs=[ref_bytes])
             if not img_data:
                 raise SeedanceError(f'关键帧 {rk.index} 重绘失败：模型未返回图片数据')
             local = path.join(imgs_dir, f'redrawn_{rk.index:03d}.jpg')

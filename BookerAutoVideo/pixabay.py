@@ -13,7 +13,7 @@ class PixabayClient:
 
     与 OpenAIClient.call_tti_retry 保持同一调用约定：
     传入文本提示词，检索最匹配的一张图片并下载其字节；
-    model_name / size / ref_img 在 Pixabay 场景下不使用（它不是生成模型），
+    model_name / size 在 Pixabay 场景下不使用（它不是生成模型），
     仅为接口兼容而保留。
     """
 
@@ -40,11 +40,10 @@ class PixabayClient:
     def call_tti(
         self, text, model_name,
         size='1024x1024',
-        ref_img: Optional[bytes]=None,
     ):
         """根据文本检索 Pixabay 最匹配的一张图片，下载并返回图片字节。
 
-        model_name / size / ref_img 仅为与 OpenAIClient 接口对齐，实际不使用。
+        model_name / size 仅为与 OpenAIClient 接口对齐，实际不使用。
         """
         if not self.api_key:
             raise ValueError(
@@ -80,12 +79,11 @@ class PixabayClient:
     def call_tti_retry(
         self, text, model_name,
         size='1024x1024',
-        ref_img: Optional[bytes]=None,
         retry=10, nothrow=True,
     ):
         for i in range(retry):
             try:
-                return self.call_tti(text, model_name, size, ref_img)
+                return self.call_tti(text, model_name, size)
             except KeyboardInterrupt:
                 raise
             except Exception as ex:
