@@ -4,7 +4,7 @@ import sys
 import math
 import warnings
 from . import __version__, ext_ppt, md2note, video2note
-from . import autovideo, imgsim, clip, split, remotion, sv2api, comic_drama, copy_video
+from . import autovideo, imgsim, clip, split, remotion, sv2api, comic_drama, copy_video, digiman
 
 warnings.filterwarnings("ignore")
 
@@ -68,6 +68,7 @@ def main():
     comic_drama.reg_subparser(subparsers)
     md2note.reg_subparser(subparsers)
     copy_video.reg_subparser(subparsers)
+    digiman.reg_subparser(subparsers)
 
 
     args = parser.parse_args()
