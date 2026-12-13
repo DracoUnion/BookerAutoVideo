@@ -90,7 +90,7 @@ class PixabayClient:
     ):
         for i in range(retry):
             try:
-                return self.call_tti(text, model_name, size)
+                return self.call_tti(text)
             except KeyboardInterrupt:
                 raise
             except Exception as ex:
