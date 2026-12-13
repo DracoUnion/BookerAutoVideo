@@ -39,8 +39,7 @@ class PixabayClient:
         return {'User-Agent': self.user_agent}
 
     def call_tti(
-        self, text, model_name,
-        size='1024x1024',
+        self, text, *args, **kw,
     ):
         """根据文本检索 Pixabay 最匹配的一张图片，下载并返回图片字节。
 
@@ -79,9 +78,9 @@ class PixabayClient:
         return img
 
     def call_tti_retry(
-        self, text, model_name,
-        size='1024x1024',
+        self, text, 
         retry=10, nothrow=True,
+        *args, **kw,
     ):
         for i in range(retry):
             try:
