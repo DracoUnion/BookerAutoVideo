@@ -150,10 +150,15 @@ def repeat_video_nsec(video, total):
         return video
     elif total < nsec:
         return slice_video_noaud(video, total)
+    # 先确定最多能容纳多少个完整片段
     nrepeat = int(total // nsec)
+    # 再把总时长平均分摊到每个片段中，计算新的片段时长
     new_len = total / nrepeat
+    # 计算变速因子
     multi = nsec / new_len
+    # 视频变速
     one_video = speedup_video_noaud(video, multi)
+    # 拼接视频
     return cat([one_video] * nrepeat)
 
     
