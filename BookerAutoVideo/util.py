@@ -218,7 +218,7 @@ def resize_img_blur(img, nw, nh, *args, **kw):
     x_scale = nw / w
     y_scale = nh / h
     bg_scale = max(x_scale, y_scale)
-    rh, rw = int(h * bg_scale), int(w * bg_scale)
+    rh, rw = math.ceil(h * bg_scale), math.ceil(w * bg_scale)
     bg = cv2.resize(img, (rw, rh), interpolation=cv2.INTER_CUBIC)
     # 剪裁成预定大小
     cut_w = rw - nw
