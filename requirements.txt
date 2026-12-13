@@ -11,4 +11,3 @@ transformers
 funasr
 requests
 flask
-framenet-video-utils

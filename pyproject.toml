@@ -48,7 +48,6 @@ dependencies = [
     "flask",
     "imagehash",
     "Pillow",
-    'framenet-video-utils',
 ]
 
 [project.scripts]

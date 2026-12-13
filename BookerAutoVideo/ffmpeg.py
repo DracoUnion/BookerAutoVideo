@@ -10,7 +10,6 @@ from scipy.io import wavfile
 import shutil
 import cv2
 import numpy as np
-from framenet_video_utils import get_video_details
 from .util import is_windows, safe_remove, get_img_size, resize_img_blur
 import logging
 
@@ -122,13 +121,28 @@ def merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
 
 
 def get_info_fname(fname):
-    details = get_video_details(fname)
-    assert 'error' not in details
-    return {
-        'duration': details['duration_seconds'],
-        'fps': details['fps'],
-    }
-
+    cmd = ['ffmpeg', '-i', fname]
+    r = subp.Popen(
+            cmd, stdin=subp.PIPE,
+            stdout=subp.PIPE, 
+            stderr=subp.PIPE, shell=is_windows()
+    ).communicate()
+    text = r[1].decode('utf8')
+    res = {}
+    m = re.search(r'Duration:\x20(\d+):(\d+):(\d+)(.\d+)', text)
+    if m:
+        hr = int(m.group(1))
+        min_ = int(m.group(2))
+        sec = int(m.group(3))
+        ms = float(m.group(4))
+        res['duration'] = hr * 3600 + min_ * 60 + sec + ms
+    m = re.search(r'(\d+)\x20fps', text)
+    if m:
+        res['fps'] = int(m.group(1))
+    m = re.search(r'(\d+)\x20Hz', text)
+    if m:
+        res['sr'] = int(m.group(1))
+    return res
 
 def get_info(video, fmt='mp4'):
     if isinstance(video, bytes):
@@ -162,15 +176,15 @@ def repeat_video_nsec(video, total):
     return cat([one_video] * nrepeat)
 
     
-def get_video_imgs(video, fps=0):
+def get_video_imgs(video, fps=60):
     if isinstance(video, bytes):
         fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.mp4')
         open(fname, 'wb').write(video)
     else:
         fname = video
     
-    info = get_info(fname)
-    fps = fps or info['fps']
+    # info = get_info(fname)
+    # fps = fps or info['fps']
     
     cap = cv2.VideoCapture(fname) 
     if not cap.isOpened():
