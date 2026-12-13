@@ -176,15 +176,15 @@ def repeat_video_nsec(video, total):
     return cat([one_video] * nrepeat)
 
     
-def get_video_imgs(video, fps=60):
+def get_video_imgs(video, fps=0):
     if isinstance(video, bytes):
         fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.mp4')
         open(fname, 'wb').write(video)
     else:
         fname = video
     
-    # info = get_info(fname)
-    # fps = fps or info['fps']
+    info = get_info(fname)
+    fps = fps or info['fps']
     
     cap = cv2.VideoCapture(fname) 
     if not cap.isOpened():
@@ -205,8 +205,8 @@ def get_video_imgs(video, fps=60):
     return imgs, fps
 
 
-def resize_video_noaud(video, nw, nh, fps=0):
-    imgs, fps = get_video_imgs(video, fps)
+def resize_video_noaud(video, nw, nh, fps=60):
+    imgs, _ = get_video_imgs(video, fps)
     imgs = [resize_img_blur(img, nw, nh) for img in imgs]
     video = imgs2video(imgs, fps)
     return video
@@ -240,14 +240,14 @@ def imgs_nsecs_2video(imgs, nsecs, fps=30):
     imgs = sum([[img] * count for img, count in zip(imgs, counts)])
     return imgs2video(imgs, fps)
 
-def speedup_video_noaud(video, multi, fps=0):
-    imgs, fps = get_video_imgs(video, fps)
+def speedup_video_noaud(video, multi, fps=60):
+    imgs, _ = get_video_imgs(video, fps)
     imgs = [imgs[int(i)] for i in np.arange(0, len(imgs), multi)]
     video = imgs2video(imgs, fps)
     return video
     
-def slice_video_noaud(video, nsec, fps=0):
-    imgs, fps = get_video_imgs(video, fps)
+def slice_video_noaud(video, nsec, fps=60):
+    imgs, _ = get_video_imgs(video, fps)
     count = nsec * fps
     video = imgs2video(imgs[:count], fps)
 
