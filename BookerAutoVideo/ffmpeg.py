@@ -11,10 +11,21 @@ import shutil
 import cv2
 import numpy as np
 from .util import is_windows, safe_remove, get_img_size, resize_img_blur
+import logging
+
+logger = logging.getLogger(__name__)
 
 def _safe_mkdir(dir):
     try: os.mkdir(dir)
     except: pass
+
+def exec_cmd(cmd, **kw):
+    print(f'cmd: {cmd}')
+    debug = logger.level() == logging.DEBUG
+    output_kw = dict(stdout=None, stderr=None) \
+        if debug else dict(stdout=subp.PIPE, stderr=subp.PIPE)
+    subp.run(cmd, shell=is_windows(), stdin=subp.PIPE, **output_kw, **kw)
+    
 
 def _safe_remove(name):
     try: os.remove(name)
@@ -31,8 +42,7 @@ def ffmpeg_conv_fmt(video, from_, to):
     to_fname = path.join(tempfile.gettempdir(), f'{prefix}.{to}')
     open(from_fname, 'wb').write(video)
     cmd = ['ffmpeg', '-i', from_fname, '-c', 'copy', to_fname, '-y']
-    print(f'cmd: {cmd}')
-    subp.Popen(cmd, shell=is_windows(), stdin=subp.PIPE).communicate()
+    exec_cmd(cmd)
     res = open(to_fname, 'rb').read()
     _safe_remove(from_fname)
     _safe_remove(to_fname)
@@ -56,8 +66,7 @@ def ffmpeg_cat(videos, fmt='mp4'):
         'ffmpeg', '-f', 'concat', '-safe', '0',
         '-i', video_li_fname, '-c', 'copy', ofname, '-y',
     ]
-    print(f'cmd: {cmd}')
-    subp.Popen(cmd, shell=is_windows(), stdin=subp.PIPE).communicate()
+    exec_cmd(cmd)
     res = open(ofname, 'rb').read()
     _safe_rmdir(tmpdir)
     return res
@@ -83,8 +92,7 @@ def ffmpeg_add_srt(video, srt, fontname='黑体', video_fmt='mp4'):
     ]
     if video_fmt == 'mp4': cmd += ['-c:s', 'mov_text']
     '''
-    print(f'cmd: {cmd}')
-    subp.Popen(cmd, shell=is_windows(), cwd=tmpdir, stdin=subp.PIPE).communicate()
+    exec_cmd(cmd, cwd=tmpdir)
     res = open(res_fname, 'rb').read()
     _safe_rmdir(tmpdir)
     return res
@@ -106,8 +114,7 @@ def ffmpeg_merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
         ['ffmpeg', '-i', a0fname, '-i', v0fname, '-c', 'copy', res_fname, '-y'],
     ]
     for cmd in cmds:
-        print(f'cmd: {cmd}')
-        subp.Popen(cmd, shell=is_windows(), stdin=subp.PIPE).communicate()
+            exec_cmd(cmd)
     res = open(res_fname, 'rb').read()
     _safe_rmdir(tmpdir)
     return res
@@ -115,7 +122,6 @@ def ffmpeg_merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
 
 def ffmpeg_get_info_fname(fname):
     cmd = ['ffmpeg', '-i', fname]
-    print(f'cmd: {cmd}')
     r = subp.Popen(
             cmd, stdin=subp.PIPE,
             stdout=subp.PIPE, 
