@@ -19,8 +19,8 @@ from typing import List, Dict, Optional
 
 from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, edgetts_cli
 from .ffmpeg import (
-    img_nsec_2video, ffmpeg_cat, ffmpeg_add_srt,
-    ffmpeg_merge_video_audio, audio_len, gen_blank_audio,
+    img_nsec_2video, cat, add_srt,
+    merge_video_audio, audio_len, gen_blank_audio,
 )
 from .tuiwen_agent import TuiwenAgent
 from .tuiwen_models import TwScene, TwCharacter, TwSceneImg
@@ -236,17 +236,17 @@ class TuiwenOrchestrator:
             fr['video_noaud'] = img_nsec_2video(img_resized, dur, self.args.fps)
             if not fr['audio']:
                 fr['audio'] = gen_blank_audio(dur, fmt='mp3')
-            fr['video'] = ffmpeg_merge_video_audio(fr['video_noaud'], fr['audio'],
+            fr['video'] = merge_video_audio(fr['video_noaud'], fr['audio'],
                                                    video_fmt='mp4', audio_fmt='mp3')
         # 拼接成片
-        video = ffmpeg_cat([fr['video'] for fr in frames])
+        video = cat([fr['video'] for fr in frames])
         # 烧录字幕
         if not self.args.no_subtitle:
             srt = self._gen_srt(frames)
             srt_full = path.join(self.out_dir, 'tuiwen.srt')
             open(srt_full, 'w', encoding='utf8').write(srt)
             logger.info(f'[5] 字幕已烧录 → {srt_full}')
-            video = ffmpeg_add_srt(video, srt)
+            video = add_srt(video, srt)
         final = path.join(self.out_dir, f'tuiwen_{self.key[:8]}.mp4')
         open(final, 'wb').write(video)
         logger.info(f'[5] 成片已生成：{final}')

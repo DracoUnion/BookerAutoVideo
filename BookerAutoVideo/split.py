@@ -1,6 +1,6 @@
 import argparse
 from .util import *
-from .ffmpeg import ffmpeg_get_info_fname
+from .ffmpeg import get_info_fname
 
 def parse_seg_dura(seg: str, total: float):
     RE_NSEG = r'^(\d+)$'
@@ -30,7 +30,7 @@ def parse_seg_dura(seg: str, total: float):
 def split(args):
     fname = args.fname
     ext = extname(fname)
-    info = ffmpeg_get_info_fname(fname)
+    info = get_info_fname(fname)
     nseg, dura = parse_seg_dura(args.seg, info['duration'])
     print(f'nseg: {nseg}, duration: {dura}')
     for i in range(0, int(info['duration']), dura):

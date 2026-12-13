@@ -21,7 +21,7 @@ from .util import (
     edgetts_cli, read_text, write_text,
     read_yaml_model, write_yaml_model,
 )
-from .ffmpeg import ffmpeg_merge_video_audio, audio_len
+from .ffmpeg import merge_video_audio, audio_len
 from .digiman_agent import DigimanAgent
 from .digiman_models import KouboResult, VideoPromptResult, AudioInfo, DigimanVideoTask, DigimanState
 from .digiman_pmt import gen_objs_md5
@@ -295,7 +295,7 @@ class DigimanOrchestrator:
         raw_bytes = open(raw, 'rb').read()
         audio_bytes = open(self.audio.path, 'rb').read()
         try:
-            merged = ffmpeg_merge_video_audio(
+            merged = merge_video_audio(
                 raw_bytes, audio_bytes, video_fmt='mp4', audio_fmt=self.audio.fmt)
         except Exception as ex:
             logger.error(f'[5] ffmpeg 混音失败：{ex}，改输出 Seedance 原始视频')

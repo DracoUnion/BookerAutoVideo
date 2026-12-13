@@ -14,7 +14,12 @@ from .autovideo_config import config
 from .util import *
 from .ffmpeg import *
 from .autovideo_pmt import *
-from .ffmpeg import ffmpeg_cat, ffmpeg_add_srt, ffmpeg_merge_video_audio
+from .ffmpeg import (
+    cat, 
+    add_srt, 
+    merge_video_audio,
+    resize_video_noaud,
+)
 from EpubCrawler.util import request_retry
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -165,31 +170,38 @@ def gen_srt(frames):
 # 组装视频
 def make_video(frames):
     # 合并视频
-    video = ffmpeg_cat([f['video'] for f in frames])
+    video = cat([f['video'] for f in frames])
     # 合并片头片尾
     if config['header']:
         header = open(config['header'], 'rb').read()
-        video = ffmpeg_cat([header, video])
+        video = cat([header, video])
     if config['footer']:
         footer = open(config['footer'], 'rb').read()
-        video = ffmpeg_cat([video, footer])
+        video = cat([video, footer])
     return video
 
 def tr_tts_tti(frame, args):
     text = frame['subtitle']
     frame['audio'] = tts(text)
-    frame['image'] = tti(text, args)
+    if args.ttv:
+        frame['video_noaud'] = ttv(text, args)
+    else:
+        frame['image'] = tti(text, args)
 
 def tr_asm_audio_video(frame):
     w, h = config['size']
     mode = config['resizeMode']
-    # 缩放图像尺寸
-    frame['image'] = resize_img(frame['image'], w, h, mode)
-    # 静态图片转视频
-    frame['len'] = audio_len(frame['audio'])
-    frame['video_noaud'] = img_nsec_2video(frame['image'], frame['len'], config['fps'])
-    # 组装音频和视频
-    frame['video'] = ffmpeg_merge_video_audio(frame['video_noaud'], frame['audio'], audio_fmt='mp3')
+    if 'video_noaud' in frame:
+        # 首先缩放画面
+        frame['video_noaud'] = _
+    else:
+        # 缩放图像尺寸
+        frame['image'] = resize_img(frame['image'], w, h, mode)
+        # 静态图片转视频
+        frame['len'] = audio_len(frame['audio'])
+        frame['video_noaud'] = img_nsec_2video(frame['image'], frame['len'], config['fps'])
+        # 组装音频和视频
+    frame['video'] = merge_video_audio(frame['video_noaud'], frame['audio'], audio_fmt='mp3')
 
 def update_config(args):
     config['onePic'] = args.one_pic
@@ -234,7 +246,7 @@ def autovideo(args):
     video = make_video(frames)
     # 添加字幕
     srt = gen_srt(frames)
-    video = ffmpeg_add_srt(video, srt)
+    video = add_srt(video, srt)
     # 写文件
     print(video_fname)
     open(video_fname, 'wb').write(video)
@@ -249,6 +261,7 @@ def reg_subparser(subparsers):
     parser.add_argument("-is", "--tti-size", default='1024x1024', help="TTI size")
     parser.add_argument("-ic", "--tti-command", default='（无）', help="TTI extra command")
     parser.add_argument("-pb", "--pixabay", action="store_true", help="使用 Pixabay 图片检索替代文生图生成图片（需 -pk/--pixabay-key）")
+    parser.add_argument("--ttv", action="store_true", help="是否调用文生视频而不是文生图")
     parser.set_defaults(func=autovideo)
 
     

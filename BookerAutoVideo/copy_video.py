@@ -206,7 +206,7 @@ class CopyOrchestrator:
 
         t0 = time.time()
         video_path = self.args.fname
-        info = ffmpeg_get_info(video_path)
+        info = get_info(video_path)
         fps = info.get('fps', 0.0) or 0.0
         duration = info.get('duration', 0.0) or 0.0
 

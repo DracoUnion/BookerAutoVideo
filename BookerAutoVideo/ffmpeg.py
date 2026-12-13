@@ -36,7 +36,7 @@ def _safe_rmdir(name):
     except: pass
 
 
-def ffmpeg_conv_fmt(video, from_, to):
+def conv_fmt(video, from_, to):
     prefix = uuid.uuid4().hex
     from_fname = path.join(tempfile.gettempdir(), f'{prefix}.{from_}')
     to_fname = path.join(tempfile.gettempdir(), f'{prefix}.{to}')
@@ -49,7 +49,7 @@ def ffmpeg_conv_fmt(video, from_, to):
     return res
 
 
-def ffmpeg_cat(videos, fmt='mp4'):
+def cat(videos, fmt='mp4'):
     tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
     _safe_mkdir(tmpdir)
     for i, video in enumerate(videos):
@@ -72,7 +72,7 @@ def ffmpeg_cat(videos, fmt='mp4'):
     return res
 
 
-def ffmpeg_add_srt(video, srt, fontname='黑体', video_fmt='mp4'):
+def add_srt(video, srt, fontname='黑体', video_fmt='mp4'):
     tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
     _safe_mkdir(tmpdir)
     vfname = path.join(tmpdir, f'video.{video_fmt}')
@@ -98,7 +98,7 @@ def ffmpeg_add_srt(video, srt, fontname='黑体', video_fmt='mp4'):
     return res
 
 
-def ffmpeg_merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
+def merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
     tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
     _safe_mkdir(tmpdir)
     vfname = path.join(tmpdir, f'video.{video_fmt}')
@@ -120,7 +120,7 @@ def ffmpeg_merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
     return res
 
 
-def ffmpeg_get_info_fname(fname):
+def get_info_fname(fname):
     cmd = ['ffmpeg', '-i', fname]
     r = subp.Popen(
             cmd, stdin=subp.PIPE,
@@ -145,13 +145,13 @@ def ffmpeg_get_info_fname(fname):
     return res
 
 
-def ffmpeg_get_info(video, fmt='mp4'):
+def get_info(video, fmt='mp4'):
     if isinstance(video, bytes):
         fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
         open(fname, 'wb').write(video)
     else:
         fname = video
-    info = ffmpeg_get_info_fname(fname)
+    info = get_info_fname(fname)
     
     if isinstance(video, bytes):
         _safe_remove(fname)
@@ -160,7 +160,7 @@ def ffmpeg_get_info(video, fmt='mp4'):
 
 
 def repeat_video_nsec(video, total):
-    nsec = ffmpeg_get_info(video)['duration']
+    nsec = get_info(video)['duration']
     if total == nsec:
         return video
     elif total < nsec:
@@ -169,7 +169,7 @@ def repeat_video_nsec(video, total):
     new_len = total / nrepeat
     multi = nsec / new_len
     one_video = speedup_video_noaud(video, multi)
-    return ffmpeg_cat([one_video] * nrepeat)
+    return cat([one_video] * nrepeat)
 
     
 def get_video_imgs(video, fps=0):
@@ -179,7 +179,7 @@ def get_video_imgs(video, fps=0):
     else:
         fname = video
     
-    info = ffmpeg_get_info(fname)
+    info = get_info(fname)
     fps = fps or info['fps']
     
     cap = cv2.VideoCapture(fname) 
@@ -201,8 +201,7 @@ def get_video_imgs(video, fps=0):
     return imgs, fps
 
 
-def resize_video_noaud(video, nw, nh, fps=0, mode='wrap'):
-    assert mode in ['wrap', 'fill']
+def resize_video_noaud(video, nw, nh, fps=0):
     imgs, fps = get_video_imgs(video, fps)
     imgs = [resize_img_blur(img, nw, nh) for img in imgs]
     video = imgs2video(imgs, fps)
@@ -256,8 +255,8 @@ def gen_blank_audio(nsec, sr=22050, fmt='wav'):
     wavfile.write(bio, sr, audio)
     audio = bio.getvalue()
     if fmt != 'wav':
-        audio = ffmpeg_conv_fmt(audio, 'wav', fmt)
+        audio = conv_fmt(audio, 'wav', fmt)
     return audio
 
 def audio_len(data):
-    return ffmpeg_get_info(data)['duration']
+    return get_info(data)['duration']

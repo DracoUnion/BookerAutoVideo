@@ -14,7 +14,7 @@ from typing import List, Dict, Optional
 
 from .util import safe_mkdir, safe_remove, safe_rmdir, is_windows
 from .ffmpeg import *
-from .ffmpeg import ffmpeg_cat
+from .ffmpeg import cat
 from .comic_drama_agent import ComicDramaAgent
 from .comic_drama_models import (
     Storyboard, CharacterAppearance, Scene, Shot,
@@ -254,7 +254,7 @@ class ComicDramaOrchestrator:
         # 拼接成片
         out_final = path.join(self.pj_dir, 'final.mp4')
         if shot_videos:
-            data = ffmpeg_cat([open(v, 'rb').read() for v in shot_videos])
+            data = cat([open(v, 'rb').read() for v in shot_videos])
             open(out_final, 'wb').write(data)
             logger.info(f'[*] 成片已生成：{out_final}')
         else:
