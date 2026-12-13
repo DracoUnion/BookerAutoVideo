@@ -1,5 +1,6 @@
 import logging
 import requests
+import random
 from typing import *
 
 logger = logging.getLogger(__name__)
@@ -50,11 +51,11 @@ class PixabayClient:
                 'Pixabay API Key 未配置（-pk/--pixabay-key 或环境变量 PIXABAY_API_KEY）')
         logger.debug(f'pixabay: {text}')
         # Pixabay 的 per_page 合法范围是 3~200（不能为 1），取最小值即可；
-        # 命中结果按相关度排序，取 hits[0] 即最匹配的一张
+        # 命中结果按相关度排序，随机取一条
         params = {
             'key': self.api_key,
             'q': text,
-            'per_page': 3,
+            'per_page': 20,
             'image_type': 'photo',
         }
         r = requests.get(self.base_url, params=params,
@@ -64,10 +65,11 @@ class PixabayClient:
         if not hits:
             raise ValueError(f'Pixabay 未检索到图片：{text!r}')
         # 优先取大图（imageURL），退化到 webformatURL / previewURL
+        hit = random.choice(hits)
         url = (
-            hits[0].get('imageURL')
-            or hits[0].get('webformatURL')
-            or hits[0].get('previewURL')
+            hit.get('imageURL')
+            or hit.get('webformatURL')
+            or hit.get('previewURL')
         )
         if not url:
             raise ValueError('Pixabay 返回的图片无可用 URL')
