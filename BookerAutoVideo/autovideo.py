@@ -19,6 +19,7 @@ from .ffmpeg import (
     add_srt, 
     merge_video_audio,
     resize_video_noaud,
+    repeat_video_nsec,
 )
 from EpubCrawler.util import request_retry
 import base64
@@ -191,14 +192,16 @@ def tr_tts_tti(frame, args):
 def tr_asm_audio_video(frame):
     w, h = config['size']
     mode = config['resizeMode']
+    frame['len'] = audio_len(frame['audio'])
     if 'video_noaud' in frame:
         # 首先缩放画面
-        frame['video_noaud'] = _
+        frame['video_noaud'] = resize_video_noaud(frame['video_noaud'], w, h, config['fps'])
+        # 然后裁切或重复到指定长度
+        frame['video_noaud'] = repeat_video_nsec(frame['video_noaud'], frame['len'])
     else:
         # 缩放图像尺寸
-        frame['image'] = resize_img(frame['image'], w, h, mode)
+        frame['image'] = resize_img(frame['image'], w, h)
         # 静态图片转视频
-        frame['len'] = audio_len(frame['audio'])
         frame['video_noaud'] = img_nsec_2video(frame['image'], frame['len'], config['fps'])
         # 组装音频和视频
     frame['video'] = merge_video_audio(frame['video_noaud'], frame['audio'], audio_fmt='mp3')
