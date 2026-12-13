@@ -48,7 +48,7 @@ dependencies = [
     "flask",
     "imagehash",
     "Pillow",
-    "seedance-sdk",
+    'framenet-video-utils',
 ]
 
 [project.scripts]
