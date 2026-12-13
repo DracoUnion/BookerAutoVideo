@@ -21,7 +21,7 @@ def _safe_mkdir(dir):
 
 def exec_cmd(cmd, **kw):
     print(f'cmd: {cmd}')
-    debug = logger.level() == logging.DEBUG
+    debug = logger.level == logging.DEBUG
     output_kw = dict(stdout=None, stderr=None) \
         if debug else dict(stdout=subp.PIPE, stderr=subp.PIPE)
     subp.run(cmd, shell=is_windows(), stdin=subp.PIPE, **output_kw, **kw)
