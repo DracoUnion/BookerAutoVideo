@@ -22,6 +22,32 @@ from .openai import OpenAIClient, logger as oai_logger
 from .pixabay import PixabayClient, logger as pb_logger
 from .ffmpeg import logger as ff_logger
 
+def ttv(text, args):
+    hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
+    cache = load_ttv(hash_)
+    if cache: return cache
+    oai_client = OpenAIClient.from_args(args)
+    # Pixabay 图片检索：先用 LLM 从文本提取英文检索关键词，再用 PixabayClient 取图
+    ques = render_prompt(
+        PSE_KEYWORD_PMT,
+        text=text,
+        extra=args.tti_command,
+    )
+    query = oai_client.ask_chatgpt_retry(
+        ques, args.model, args,
+        ext_cont_block,
+    ).strip() or text
+    ttv_client = PixabayClient(api_key=args.pixabay_key)
+    vid = ttv_client.call_ttv_retry(
+        text=query,
+        model_name=args.tti_model,
+        size=args.tti_size,
+        retry=args.retry,
+    )
+    if vid is None: vid = open(config['defaultImg'], 'rb').read()
+    save_ttv(hash_, vid)
+    return vid
+
 def tti(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
     cache = load_tti(hash_)

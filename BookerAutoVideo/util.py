@@ -179,10 +179,22 @@ def load_tti(hash_):
         return open(fname, 'rb').read()
     else:
         return None
-        
+
+def load_ttv(hash_):
+    fname = path.join(DATA_DIR, f'tti-{hash_}.mp4')
+    if path.isfile(fname):
+        return open(fname, 'rb').read()
+    else:
+        return None
+
 def save_tti(hash_, data):
     safe_mkdir(DATA_DIR)
     fname = path.join(DATA_DIR, f'tti-{hash_}.png')
+    open(fname, 'wb').write(data)
+
+def save_ttv(hash_, data):
+    safe_mkdir(DATA_DIR)
+    fname = path.join(DATA_DIR, f'tti-{hash_}.mp4')
     open(fname, 'wb').write(data)
 
 def load_tts(hash_, voice, volume, rate):
