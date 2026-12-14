@@ -170,6 +170,32 @@ class SeedanceClient:
         if resp.status_code >= 400:
             raise SeedanceError(f'{ctx}（HTTP {resp.status_code}）：{self._ark_error(resp, ctx)}')
 
+    @staticmethod
+    def _extract_task_id(data) -> Optional[str]:
+        """从建任务响应里提取任务 id，兼容多种网关结构。
+
+        - 火山方舟 Ark：顶层 `{"id": "..."}`
+        - 部分网关（如 aigc.flowgen.tv）：返回任务列表
+          `{"total": N, "data"/"items": [{"task_id": "...", ...}, ...]}`，
+          刚创建的任务即列表首项（按 gmt_create 倒序）。
+        """
+        if not isinstance(data, dict):
+            return None
+        # 1) 顶层 id / task_id
+        for key in ('id', 'task_id'):
+            v = data.get(key)
+            if isinstance(v, str) and v:
+                return v
+        # 2) 嵌套在 data / items 列表里（取首项）
+        for lst_key in ('data', 'items'):
+            lst = data.get(lst_key)
+            if isinstance(lst, list) and lst and isinstance(lst[0], dict):
+                for key in ('task_id', 'id'):
+                    v = lst[0].get(key)
+                    if isinstance(v, str) and v:
+                        return v
+        return None
+
     # ── 文生图（S4）：方舟 images/generations 为同步接口，create 阶段完成生成 ──
 
     def create_image_task(
@@ -312,7 +338,7 @@ class SeedanceClient:
 
         self._check(resp, '创建图生视频任务失败')
 
-        task_id = resp.json().get('id')
+        task_id = self._extract_task_id(resp.json())
         if not task_id:
             raise SeedanceError(f'图生视频响应中无任务 id：{resp.text[:500]}')
 
@@ -349,11 +375,13 @@ class SeedanceClient:
                 continue
 
             data = resp.json()
-            status = data.get('status')
+            status = (data.get('status') or '').lower()
             logger.debug(f'图生视频任务状态：{status}')
 
             if status == 'succeeded':
-                video_url = ((data.get('content') or {}).get('video_url'))
+                video_url = ((data.get('content') or {}).get('video_url')) \
+                    or (data.get('video_url')) \
+                    or ((data.get('data') or {}).get('video_url') if isinstance(data.get('data'), dict) else None)
                 if not video_url:
                     raise SeedanceError(f'图生视频任务成功但无 video_url：{str(data)[:500]}')
                 logger.info(f'图生视频任务完成：video_url={video_url}')
