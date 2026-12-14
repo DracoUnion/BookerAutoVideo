@@ -13,6 +13,7 @@ import os
 import json
 import time
 import logging
+import re
 from os import path
 from typing import Optional
 
@@ -138,6 +139,9 @@ class DigimanOrchestrator:
         else:
             voice = self.args.tts_voice
             logger.info(f'[2] 无声音样本，用 edge-tts 按说话人 {voice} 合成口播稿')
+            koubo = koubo.koubo.replace('\n', '')
+            koubo = re.sub(r'【.+?】', '', koubo)
+            koubo = re.sub(r'（.+?）', '', koubo)
             data = edgetts_cli(
                 koubo.koubo, voice=voice,
                 rate=self.args.tts_rate, volume=self.args.tts_volume, fmt='mp3')
