@@ -143,7 +143,7 @@ class DigimanOrchestrator:
             koubo = re.sub(r'【.+?】', '', koubo)
             koubo = re.sub(r'（.+?）', '', koubo)
             data = edgetts_cli(
-                koubo.koubo, voice=voice,
+                koubo, voice=voice,
                 rate=self.args.tts_rate, volume=self.args.tts_volume, fmt='mp3')
             if not data:
                 logger.error('edge-tts 合成失败（请确认已安装 edge-tts CLI 且网络可用）')
