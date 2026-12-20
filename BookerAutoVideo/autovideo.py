@@ -109,11 +109,10 @@ def get_rand_asset_kw(dir, kw, func_filter=is_pic):
 
 def tts(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
-    voice = getattr(args, 'tts_voice', 'zh-CN-XiaoyiNeural')
-    cache = load_tts(hash_, voice, '', '')
+    cache = load_tts(hash_, '', '', '')
     if cache: return cache
     data = indextts_cli(text, model_dir=getattr(args, 'tts_model_dir', ''), ref_audio=getattr(args, 'tts_ref_audio', None))
-    save_tts(hash_, voice, '', '', data)
+    save_tts(hash_, '', '', '', data)
     return data
 
 def srt_time_fmt(num):
