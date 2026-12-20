@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .util import (
     safe_mkdir, is_pic, is_audio, extname,
-    indextts_cli, read_text, write_text,
+    indextts_tts, read_text, write_text,
     read_yaml_model, write_yaml_model,
 )
 from .ffmpeg import merge_video_audio, audio_len, cat
@@ -147,7 +147,7 @@ class DigimanOrchestrator:
             koubo = koubo.koubo.replace('\n', '')
             koubo = re.sub(r'【.+?】', '', koubo)
             koubo = re.sub(r'（.+?）', '', koubo)
-            data = indextts_cli(
+            data = indextts_tts(
                 koubo,
                 model_dir=self.args.tts_model_dir,
                 ref_audio=self.args.tts_ref_audio,

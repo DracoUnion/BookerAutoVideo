@@ -17,7 +17,7 @@ import logging
 from os import path
 from typing import List, Dict, Optional
 
-from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, indextts_cli
+from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, indextts_tts
 from .ffmpeg import (
     img_nsec_2video, cat, add_srt,
     merge_video_audio, audio_len, gen_blank_audio,
@@ -95,7 +95,7 @@ class TuiwenOrchestrator:
                 audio = open(f, 'rb').read()
                 logger.info(f'  场景 {sid} 复用音频 {f}')
             else:
-                audio = indextts_cli(
+                audio = indextts_tts(
                     sc.narration,
                     model_dir=self.args.tts_model_dir,
                     ref_audio=self.args.tts_ref_audio,
