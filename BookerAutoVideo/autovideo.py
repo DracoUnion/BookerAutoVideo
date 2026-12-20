@@ -118,11 +118,19 @@ def tts(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
     cache = load_tts(hash_, '', '', '')
     if cache: return cache
-    data = indextts_tts(
-        indextts_model, 
-        text, 
-        ref_audio=args.indextts_ref_audio,
-    )
+    if args.tts_model == 'edgetts':
+        data = edgetts_cli(
+            text,
+            args.edgetts_voice,
+            args.edgetts_rate,
+            args.edgetts_volumn,
+        )
+    else:
+        data = indextts_tts(
+            indextts_model, 
+            text, 
+            ref_audio=args.indextts_ref_audio,
+        )
     save_tts(hash_, '', '', '', data)
     return data
 
