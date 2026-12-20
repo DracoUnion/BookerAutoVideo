@@ -67,7 +67,7 @@ def main():
     parser.add_argument('-sv', '--sencevoice', default=sv_model_path, help='SenceVoice 模型路径')
     # Index-TTS 全局参数
     parser.add_argument("-it", "--indextts", default=os.environ.get('INDEXTTS_MODEL_PATH', ''), help='Index-TTS 模型目录（包含 config.yaml 等模型文件）')
-    parser.add_argument("-ra", "--ref-audio", default='', help='Index-TTS 参考音频路径（用于声音克隆，可选）')
+    parser.add_argument("-ra", "--indextts-ref-audio", default='', help='Index-TTS 参考音频路径（用于声音克隆，可选）')
     parser.add_argument("--edgetts-voice", default='zh-CN-XiaoyiNeural', help='edge-tts 说话人')
     parser.add_argument("--edgetts-rate", default='+10%', help='edge-tts 语速')
     parser.add_argument("--edgetts-volume", default='+0%', help='edge-tts 音量')
