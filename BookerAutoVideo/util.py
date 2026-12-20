@@ -149,7 +149,7 @@ def edgetts_cli(
 
 
 def indextts_cli(
-    text, model_dir='', ref_audio=None, fmt='wav',
+    text, model_dir='', ref_audio=None, fmt='wav', lang='ZH',
 ):
     """使用 Index-TTS 合成语音。
 
@@ -158,11 +158,12 @@ def indextts_cli(
         model_dir: Index-TTS 模型目录（包含 config.yaml 和模型文件）
         ref_audio: 参考音频文件路径（用于声音克隆，可选）
         fmt: 输出音频格式（wav/mp3）
+        lang: 语言代码（ZH/EN等）
     """
-    from indextts import IndexTTS
+    from indextts.infer_v2 import IndexTTS2
     fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
-    tts = IndexTTS(model_dir=model_dir)
-    tts.infer(text=text, output_path=fname, ref_audio=ref_audio)
+    tts = IndexTTS2(cfg_path=path.join(model_dir, 'config.yaml'), model_dir=model_dir)
+    tts.infer(spk_audio_prompt=ref_audio, text=text, output_path=fname, lang=lang, verbose=True)
     res = open(fname, 'rb').read()
     safe_remove(fname)
     return res
