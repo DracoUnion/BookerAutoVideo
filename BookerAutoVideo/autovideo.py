@@ -123,7 +123,7 @@ def tts(text, args):
             text,
             args.edgetts_voice,
             args.edgetts_rate,
-            args.edgetts_volumn,
+            args.edgetts_volume,
         )
     else:
         data = indextts_tts(
