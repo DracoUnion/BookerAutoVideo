@@ -111,7 +111,7 @@ def tts(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
     cache = load_tts(hash_, '', '', '')
     if cache: return cache
-    data = indextts_cli(text, model_dir=getattr(args, 'tts_model_dir', ''), ref_audio=getattr(args, 'tts_ref_audio', None))
+    data = indextts_cli(text, model_dir=getattr(args, 'index_tts', ''), ref_audio=getattr(args, 'ref_audio', None))
     save_tts(hash_, '', '', '', data)
     return data
 
