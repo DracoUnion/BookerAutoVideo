@@ -246,7 +246,6 @@ def autovideo(args):
 def reg_subparser(subparsers):
     parser = subparsers.add_parser("gen", help="generate video")
     parser.add_argument("fname", help="src file name")
-    parser.add_argument("-m", "--model", default=os.environ.get('OPENAI_TTI_MODEL', ''), help="model name")
     parser.add_argument("-r", "--retry", type=int, default=1_000_000, help="times of retry")
     parser.add_argument("-t", "--threads", type=int, default=8, help="num of threads")
     parser.add_argument("-p", "--one-pic", help="whether to use one pic for all frames, and it's path")
