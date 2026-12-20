@@ -232,7 +232,7 @@ def autovideo(args):
     if path.isfile(video_fname):
         raise ValueError('该文件已生成视频')
     # 加载模型
-    init_indextts()
+    init_indextts(args)
     # 将文件内容切分成行
     cont = open(args.fname, encoding='utf8').read()
     lines = md2lines(cont)
