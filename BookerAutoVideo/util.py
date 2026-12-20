@@ -161,6 +161,8 @@ def indextts_cli(
         lang: 语言代码（ZH/EN等）
     """
     from indextts.infer_v2_5 import IndexTTS2
+    if not ref_audio:
+        ref_audio = path.join(path.dirname(path.abspath(__file__)), 'asset', 'sample.mp3')
     fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
     tts = IndexTTS2(cfg_path=path.join(model_dir, 'config.yaml'), model_dir=model_dir)
     tts.infer(spk_audio_prompt=ref_audio, text=text, output_path=fname, lang=lang, verbose=True)
