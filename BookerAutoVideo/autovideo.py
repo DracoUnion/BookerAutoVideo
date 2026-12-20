@@ -164,7 +164,7 @@ def gen_srt(frames):
     return srt
 
 # 组装视频
-def make_video(frames):
+def make_video(frames, args):
     # 合并视频
     video = cat([f['video'] for f in frames])
     # 合并片头片尾
@@ -235,7 +235,7 @@ def autovideo(args):
     for h in hdls:
         h.result()
     # 组装视频
-    video = make_video(frames)
+    video = make_video(frames, args)
     # 添加字幕
     srt = gen_srt(frames)
     video = add_srt(video, srt)
