@@ -132,7 +132,7 @@ def load_module(fname):
     return mod
 
 def edgetts_cli(
-    text, voice='zh-CN-XiaoyiNeural', 
+    text, voice='zh-CN-XiaoyiNeural',
     rate='-10%', volume='+0%', fmt='mp3',
 ):
     fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
@@ -143,6 +143,26 @@ def edgetts_cli(
     ]
     print(f'cmd: {cmd}')
     subp.Popen(cmd, shell=is_windows()).communicate()
+    res = open(fname, 'rb').read()
+    safe_remove(fname)
+    return res
+
+
+def indextts_cli(
+    text, model_dir='', ref_audio=None, fmt='wav',
+):
+    """使用 Index-TTS 合成语音。
+
+    参数:
+        text: 要合成的文本
+        model_dir: Index-TTS 模型目录（包含 config.yaml 和模型文件）
+        ref_audio: 参考音频文件路径（用于声音克隆，可选）
+        fmt: 输出音频格式（wav/mp3）
+    """
+    from indextts import IndexTTS
+    fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
+    tts = IndexTTS(model_dir=model_dir)
+    tts.infer(text=text, output_path=fname, ref_audio=ref_audio)
     res = open(fname, 'rb').read()
     safe_remove(fname)
     return res

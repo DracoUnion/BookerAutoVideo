@@ -2,7 +2,7 @@
 
 工作流（对应任务书）：
   S1  场景文案    LLM 把小说拆成场景并生成旁白/大字/情绪/画面/人物（TW_SCENE_PMT）
-  S2  edge-tts    按给定说话人对每个场景旁白配音（每段一个 mp3）
+  S2  index-tts   按给定模型对每个场景旁白配音（每段一个 mp3）
   S3  人物立绘    LLM 提取人物设定（TW_CHAR_PMT），call_tti_retry 生全身立绘
   S4  场景图      LLM 生成场景文生图提示词（TW_SCENEIMG_PMT），call_iti_retry 以立绘为参考图生成场景图
   S5  合成视频    每场景「场景图 + TTS 音频」→ 有声片段，concat 拼成片，再按时间轴烧录字幕
@@ -17,7 +17,7 @@ import logging
 from os import path
 from typing import List, Dict, Optional
 
-from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, edgetts_cli
+from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, indextts_cli
 from .ffmpeg import (
     img_nsec_2video, cat, add_srt,
     merge_video_audio, audio_len, gen_blank_audio,
@@ -66,7 +66,7 @@ class TuiwenOrchestrator:
 
     def _input_key(self, novel: str) -> str:
         a = self.args
-        return gen_objs_md5(novel, a.extra, a.size, a.width, a.height, a.tts_voice)
+        return gen_objs_md5(novel, a.extra, a.size, a.width, a.height, a.tts_model_dir)
 
     # ── S1：场景文案 ─────────────────────────────────────────
 
@@ -83,10 +83,10 @@ class TuiwenOrchestrator:
         logger.info(f'[1] 共 {len(scenes)} 个场景 → {f}')
         return scenes
 
-    # ── S2：edge-tts 配音 ────────────────────────────────────
+    # ── S2：index-tts 配音 ─────────────────────────────────────
 
     def step_tts(self, scenes: List[TwScene]) -> Dict[int, float]:
-        logger.info(f'[2] S2 edge-tts 配音（说话人 {self.args.tts_voice}）')
+        logger.info(f'[2] S2 index-tts 配音（模型 {self.args.tts_model_dir}）')
         durations: Dict[int, float] = {}
         for sc in scenes:
             sid = sc.scene_id
@@ -95,11 +95,13 @@ class TuiwenOrchestrator:
                 audio = open(f, 'rb').read()
                 logger.info(f'  场景 {sid} 复用音频 {f}')
             else:
-                audio = edgetts_cli(
-                    sc.narration, voice=self.args.tts_voice,
-                    rate=self.args.tts_rate, volume=self.args.tts_volume, fmt='mp3')
+                audio = indextts_cli(
+                    sc.narration,
+                    model_dir=self.args.tts_model_dir,
+                    ref_audio=self.args.tts_ref_audio,
+                    fmt='mp3')
                 if not audio:
-                    logger.warning(f'  场景 {sid} edge-tts 合成失败，用静音兜底')
+                    logger.warning(f'  场景 {sid} index-tts 合成失败，用静音兜底')
                     audio = gen_blank_audio(1.5, fmt='mp3')
                 open(f, 'wb').write(audio)
                 logger.info(f'  场景 {sid} 配音完成 → {f}')
@@ -303,10 +305,6 @@ def reg_subparser(subparsers):
     parser.add_argument('-o', '--out', default='output/tuiwen', help='输出目录（默认 output/tuiwen）')
     parser.add_argument('--extra', default='（无）', help='S1 场景文案的额外改写要求')
     # S2 配音
-    parser.add_argument('--tts-voice', default='zh-CN-XiaoyiNeural',
-                        help='edge-tts 说话人（默认 zh-CN-XiaoyiNeural）')
-    parser.add_argument('--tts-rate', default='+0%', help='edge-tts 语速（默认 +0%%）')
-    parser.add_argument('--tts-volume', default='+0%', help='edge-tts 音量（默认 +0%%）')
     # 图像 / 画布
     parser.add_argument('--size', default='1024x1792',
                         help='文生图 / 图生图尺寸（默认 1024x1792 竖屏）')

@@ -1,7 +1,7 @@
 """tuiwen 子命令：推文视频数据模型。
 
 工作流：
-  S1 场景文案（TW_SCENE）→ S2 edge-tts 配音 → S3 人物立绘设定 + 文生图
+  S1 场景文案（TW_SCENE）→ S2 index-tts 配音 → S3 人物立绘设定 + 文生图
   → S4 场景文生图提示词 + 图生图 → S5 ffmpeg 合成有声视频。
 所有模型支持 pydantic 序列化，作为落盘与 LLM 结构化输出的标准形态。
 """

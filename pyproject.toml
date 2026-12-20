@@ -38,7 +38,7 @@ dependencies = [
     "scipy",
     "imgyaso",
     "librosa",
-    "edge-tts",
+    "index-tts",
     "pyyaml",
     "EpubCrawler",
     "openai",

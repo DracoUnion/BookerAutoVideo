@@ -10,7 +10,6 @@ import librosa
 import random
 import hashlib
 import argparse
-from .autovideo_config import config
 from .util import *
 from .ffmpeg import *
 from .autovideo_pmt import *
@@ -50,7 +49,7 @@ def ttv(text, args):
         size=args.tti_size,
         retry=args.retry,
     )
-    if vid is None: vid = open(config['defaultImg'], 'rb').read()
+    if vid is None: vid = open(args.default_img, 'rb').read()
     save_ttv(hash_, vid)
     return vid
 
@@ -97,7 +96,7 @@ def tti(text, args):
         size=args.tti_size,
         retry=args.retry,
     )
-    if img is None: img = open(config['defaultImg'], 'rb').read()
+    if img is None: img = open(args.default_img, 'rb').read()
     save_tti(hash_, img)
     return img
 
@@ -108,16 +107,13 @@ def get_rand_asset_kw(dir, kw, func_filter=is_pic):
     cand = [n for n in pics if kw in n]
     return random.choice(cand) if len(cand) else  random.choice(pics)
 
-def tts(text):
+def tts(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
-    voice = config['ttsVoice']
-    vol = config['ttsVolume']
-    rate = config['ttsRate']
-    cache = load_tts(hash_, voice, vol, rate)
+    voice = getattr(args, 'tts_voice', 'zh-CN-XiaoyiNeural')
+    cache = load_tts(hash_, voice, '', '')
     if cache: return cache
-    data = edgetts_cli(text, voice=voice, volume=vol, rate=rate)
-    # data = call_tts_retry(text, 'tts-1', retry=config['ttsRetry'])
-    save_tts(hash_, voice, vol, rate, data)
+    data = indextts_cli(text, model_dir=getattr(args, 'tts_model_dir', ''), ref_audio=getattr(args, 'tts_ref_audio', None))
+    save_tts(hash_, voice, '', '', data)
     return data
 
 def srt_time_fmt(num):
@@ -141,7 +137,7 @@ def gen_srt(frames):
     for s in subs:
         text = s['text']
         if not text: continue
-        parts = split_sentence(text, config['subtitleMaxLen'])
+        parts = split_sentence(text, getattr(args, 'subtitle_max_len', 30))
         s['parts'] = [
             {
                 'text': p,
@@ -173,54 +169,48 @@ def make_video(frames):
     # 合并视频
     video = cat([f['video'] for f in frames])
     # 合并片头片尾
-    if config['header']:
-        header = open(config['header'], 'rb').read()
+    if args.header:
+        header = open(args.header, 'rb').read()
         video = cat([header, video])
-    if config['footer']:
-        footer = open(config['footer'], 'rb').read()
+    if args.footer:
+        footer = open(args.footer, 'rb').read()
         video = cat([video, footer])
     return video
 
 def tr_tts_tti(frame, args):
     text = frame['subtitle']
-    frame['audio'] = tts(text)
+    frame['audio'] = tts(text, args)
     if args.ttv:
         frame['video_noaud'] = ttv(text, args)
     else:
         frame['image'] = tti(text, args)
 
 def tr_asm_audio_video(frame):
-    w, h = config['size']
-    mode = config['resizeMode']
+    w, h = [int(x) for x in args.size.split('x')]
+    mode = args.resize_mode
     frame['len'] = audio_len(frame['audio'])
     if 'video_noaud' in frame:
         # 首先缩放画面
-        frame['video_noaud'] = resize_video_noaud(frame['video_noaud'], w, h, config['fps'])
+        frame['video_noaud'] = resize_video_noaud(frame['video_noaud'], w, h, args.fps)
         # 然后裁切或重复到指定长度
         frame['video_noaud'] = repeat_video_nsec(frame['video_noaud'], frame['len'])
     else:
         # 缩放图像尺寸
         frame['image'] = resize_img(frame['image'], w, h)
         # 静态图片转视频
-        frame['video_noaud'] = img_nsec_2video(frame['image'], frame['len'], config['fps'])
+        frame['video_noaud'] = img_nsec_2video(frame['image'], frame['len'], args.fps)
         # 组装音频和视频
     frame['video'] = merge_video_audio(frame['video_noaud'], frame['audio'], audio_fmt='mp3')
-
-def update_config(args):
-    config['onePic'] = args.one_pic
-    config['ttiRetry'] = args.retry
-    config['ttiModel'] = args.model
 
 def autovideo(args):
     if args.debug:
         oai_logger.setLevel(logging.DEBUG)
         pb_logger.setLevel(logging.DEBUG)
         ff_logger.setLevel(logging.DEBUG)
-    update_config(args)
     ext = extname(args.fname)
     if ext not in ['md', 'txt']:
         raise ValueError('文件扩展名必须是 TXT 或 MD')
-    video_fname = args.fname[:-len(ext)-1] + '.' + config['format']
+    video_fname = args.fname[:-len(ext)-1] + '.' + args.format
     if path.isfile(video_fname):
         raise ValueError('该文件已生成视频')
     # 将文件内容切分成行

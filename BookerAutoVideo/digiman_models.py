@@ -1,6 +1,6 @@
 """digiman 子命令：数字人口播视频数据模型。
 
-工作流：文案 + 额外要求 → 口播稿（LLM）→ 音频轨（声音样本 / edge-tts）
+工作流：文案 + 额外要求 → 口播稿（LLM）→ 音频轨（声音样本 / index-tts）
 → 数字人视频提示词（LLM）→ Seedance 图生视频（肖像作参考图/首帧）→ ffmpeg 混音。
 """
 from typing import List, Optional
@@ -21,11 +21,11 @@ class VideoPromptResult(BaseModel):
 
 
 class AudioInfo(BaseModel):
-    """音频轨信息（声音样本或 edge-tts 合成）。"""
-    source: str = Field(..., description='来源：voice_sample / edge_tts')
+    """音频轨信息（声音样本或 index-tts 合成）。"""
+    source: str = Field(..., description='来源：voice_sample / index_tts')
     path: str = Field(..., description='音频文件路径')
     fmt: str = Field(default='mp3', description='音频格式（mp3/wav/m4a 等）')
-    voice: str = Field(default='', description='edge-tts 说话人（voice_sample 时为空）')
+    voice: str = Field(default='', description='index-tts 模型名（voice_sample 时为空）')
     duration: float = Field(default=0.0, description='音频时长（秒，未知为 0）')
 
 

@@ -2,7 +2,7 @@
 
 工作流：
   [1] 口播稿      LLM（KOUBO_PMT）根据文案 + 额外要求（-ec）改写口播稿
-  [2] 音频轨      传入声音样本则直接用；否则用 edge-tts 按给定说话人合成口播稿
+  [2] 音频轨      传入声音样本则直接用；否则用 index-tts 按给定模型合成口播稿
   [3] 视频提示词  LLM 把整段口播稿组织成 Seedance 图生视频提示词（干跑到此）
   [3.5] 切句      把口播稿切成多个 50~100 字的句子，逐句生成视频提示词
   [4] Seedance    并发为每句生成图生视频片段（肖像作参考图/首帧）并下载
@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .util import (
     safe_mkdir, is_pic, is_audio, extname,
-    edgetts_cli, read_text, write_text,
+    indextts_cli, read_text, write_text,
     read_yaml_model, write_yaml_model,
 )
 from .ffmpeg import merge_video_audio, audio_len, cat
@@ -98,7 +98,7 @@ class DigimanOrchestrator:
         return gen_objs_md5(
             os.path.abspath(a.portrait), copy_text, a.extra_command,
             os.path.abspath(a.voice_sample) if a.voice_sample else '',
-            a.tts_voice, a.tts_rate, a.tts_volume,
+            a.tts_model_dir, a.tts_ref_audio,
             a.resolution, a.ratio, str(a.duration), str(a.max_duration),
             str(getattr(a, 'seedance_model', '')),
         )
@@ -142,22 +142,24 @@ class DigimanOrchestrator:
                              duration=self._audio_duration(data))
             logger.info(f'[2] 采用声音样本（{fmt}）→ {fpath}')
         else:
-            voice = self.args.tts_voice
-            logger.info(f'[2] 无声音样本，用 edge-tts 按说话人 {voice} 合成口播稿')
+            voice = config.get('ttsModelDir', '') or 'index-tts'
+            logger.info(f'[2] 无声音样本，用 index-tts 按模型 {self.args.tts_model_dir} 合成口播稿')
             koubo = koubo.koubo.replace('\n', '')
             koubo = re.sub(r'【.+?】', '', koubo)
             koubo = re.sub(r'（.+?）', '', koubo)
-            data = edgetts_cli(
-                koubo, voice=voice,
-                rate=self.args.tts_rate, volume=self.args.tts_volume, fmt='mp3')
+            data = indextts_cli(
+                koubo,
+                model_dir=self.args.tts_model_dir,
+                ref_audio=self.args.tts_ref_audio,
+                fmt='mp3')
             if not data:
-                logger.error('edge-tts 合成失败（请确认已安装 edge-tts CLI 且网络可用）')
+                logger.error('index-tts 合成失败（请确认已安装 index-tts 且模型目录可用）')
                 raise SystemExit(EXIT_ERROR)
             fpath = self._f('audio.mp3')
             open(fpath, 'wb').write(data)
-            info = AudioInfo(source='edge_tts', path=fpath, fmt='mp3',
+            info = AudioInfo(source='index_tts', path=fpath, fmt='mp3',
                              voice=voice, duration=self._audio_duration(data))
-            logger.info(f'[2] edge-tts 合成完成（{voice}）→ {fpath}')
+            logger.info(f'[2] index-tts 合成完成（{voice}）→ {fpath}')
         self.audio = info
         self.state.audio = info
         self.state.stage = 'done_audio'
@@ -476,7 +478,7 @@ def reg_subparser(subparsers):
     """注册 digiman 子命令。"""
     parser = subparsers.add_parser(
         'digiman',
-        help='数字人口播视频：文案 → 口播稿 → 音频（声音样本/edge-tts）→ Seedance 分段图生视频 → 拼接 → 混音',
+        help='数字人口播视频：文案 → 口播稿 → 音频（声音样本/index-tts）→ Seedance 分段图生视频 → 拼接 → 混音',
     )
     parser.add_argument('portrait', help='肖像图片路径（数字人形象）')
     parser.add_argument('copy', help='文案（文件路径或直接文本）')
@@ -485,10 +487,6 @@ def reg_subparser(subparsers):
     # 音频
     parser.add_argument('--voice-sample', default='',
                         help='声音样本音频路径（可选；传入则直接作为音频轨）')
-    parser.add_argument('--tts-voice', default='zh-CN-XiaoyiNeural',
-                        help='edge-tts 说话人（无声音样本时用，默认 zh-CN-XiaoyiNeural）')
-    parser.add_argument('--tts-rate', default='-10%', help='edge-tts 语速（默认 -10%%）')
-    parser.add_argument('--tts-volume', default='+0%', help='edge-tts 音量（默认 +0%%）')
     # 分句
     parser.add_argument('--seg-min-len', type=int, default=50,
                         help='分句最小字数（默认 50）')
