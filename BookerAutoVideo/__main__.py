@@ -66,7 +66,7 @@ def main():
     parser.add_argument('-pk', '--pixabay-key', default=pixabay_key, help='Pixabay API Key（默认环境变量 PIXABAY_API_KEY）')
     parser.add_argument('-sv', '--sencevoice', default=sv_model_path, help='SenceVoice 模型路径')
     # Index-TTS 全局参数
-    parser.add_argument("--tts-model-dir", default='', help='Index-TTS 模型目录（包含 config.yaml 等模型文件）')
+    parser.add_argument("--tts-model-dir", default=os.environ.get('INDEXTTS_MODEL_PATH', ''), help='Index-TTS 模型目录（包含 config.yaml 等模型文件）')
     parser.add_argument("--tts-ref-audio", default='', help='Index-TTS 参考音频路径（用于声音克隆，可选）')
     parser.add_argument("--tts-voice", default='zh-CN-XiaoyiNeural', help='TTS 说话人（默认 zh-CN-XiaoyiNeural）')
     parser.add_argument("--tts-volume", default='+0%', help='TTS 音量（默认 +0%%）')
