@@ -48,6 +48,7 @@ dependencies = [
     "flask",
     "imagehash",
     "Pillow",
+    "edge-tts",
 ]
 
 [project.scripts]

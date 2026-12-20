@@ -11,3 +11,4 @@ transformers
 funasr
 requests
 flask
+edge-tts
