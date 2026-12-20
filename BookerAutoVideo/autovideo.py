@@ -19,7 +19,6 @@ from .ffmpeg import (
     merge_video_audio,
     resize_video_noaud,
     repeat_video_nsec,
-    load_indextts,
 )
 from EpubCrawler.util import request_retry
 import base64
