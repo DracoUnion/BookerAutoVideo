@@ -148,7 +148,7 @@ def edgetts_cli(
     return res
 
 
-def init_indextts(model_dir):
+def load_indextts(model_dir):
     from indextts.infer_v2_5 import IndexTTS2
     model = IndexTTS2(cfg_path=path.join(model_dir, 'config.yaml'), model_dir=model_dir)
     return model
@@ -168,7 +168,13 @@ def indextts_tts(
     if not ref_audio:
         ref_audio = path.join(path.dirname(path.abspath(__file__)), 'asset', 'sample.mp3')
     fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
-    model.infer(spk_audio_prompt=ref_audio, text=text, output_path=fname, lang=lang, verbose=True)
+    model.infer(
+        spk_audio_prompt=ref_audio, 
+        text=text, 
+        output_path=fname, 
+        lang=lang, 
+        verbose=True
+    )
     res = open(fname, 'rb').read()
     safe_remove(fname)
     return res

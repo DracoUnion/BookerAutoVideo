@@ -19,6 +19,7 @@ from .ffmpeg import (
     merge_video_audio,
     resize_video_noaud,
     repeat_video_nsec,
+    load_indextts,
 )
 from EpubCrawler.util import request_retry
 import base64
@@ -26,6 +27,12 @@ from concurrent.futures import ThreadPoolExecutor
 from .openai import OpenAIClient, logger as oai_logger
 from .pixabay import PixabayClient, logger as pb_logger
 from .ffmpeg import logger as ff_logger
+
+indextts_model = None
+
+def init_indextts(args):
+    global indextts_model
+    indextts_model = load_indextts(args.index_tts)
 
 def ttv(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
@@ -111,7 +118,7 @@ def tts(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
     cache = load_tts(hash_, '', '', '')
     if cache: return cache
-    data = indextts_tts(text, model_dir=getattr(args, 'index_tts', ''), ref_audio=getattr(args, 'ref_audio', None))
+    data = indextts_tts(indextts_model, text, ref_audio=getattr(args, 'ref_audio', None))
     save_tts(hash_, '', '', '', data)
     return data
 
@@ -123,7 +130,7 @@ def srt_time_fmt(num):
     return f'{hr:02d}:{min_:02d}:{sec:02d},{msec:03d}'
 
 # 生成字幕
-def gen_srt(frames):
+def gen_srt(frames, args):
     # 提取 audios 数组中的字幕
     subs = [
         {
@@ -184,7 +191,7 @@ def tr_tts_tti(frame, args):
     else:
         frame['image'] = tti(text, args)
 
-def tr_asm_audio_video(frame):
+def tr_asm_audio_video(frame, args):
     w, h = [int(x) for x in args.size.split('x')]
     mode = args.resize_mode
     frame['len'] = audio_len(frame['audio'])
@@ -230,14 +237,14 @@ def autovideo(args):
         h.result()
     hdls.clear()
     for f in frames:
-        h = pool.submit(tr_asm_audio_video, f)
+        h = pool.submit(tr_asm_audio_video, f, args)
         hdls.append(h)
     for h in hdls:
         h.result()
     # 组装视频
     video = make_video(frames, args)
     # 添加字幕
-    srt = gen_srt(frames)
+    srt = gen_srt(frames, args)
     video = add_srt(video, srt)
     # 写文件
     print(video_fname)
