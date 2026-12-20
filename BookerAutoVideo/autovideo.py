@@ -32,7 +32,7 @@ indextts_model = None
 
 def init_indextts(args):
     global indextts_model
-    indextts_model = load_indextts(args.index_tts)
+    indextts_model = load_indextts(args.indextts)
 
 def ttv(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
@@ -118,7 +118,11 @@ def tts(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
     cache = load_tts(hash_, '', '', '')
     if cache: return cache
-    data = indextts_tts(indextts_model, text, ref_audio=getattr(args, 'ref_audio', None))
+    data = indextts_tts(
+        indextts_model, 
+        text, 
+        ref_audio=args.indextts_ref_audio,
+    )
     save_tts(hash_, '', '', '', data)
     return data
 
