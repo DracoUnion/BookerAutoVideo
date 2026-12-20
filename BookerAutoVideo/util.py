@@ -160,7 +160,7 @@ def indextts_cli(
         fmt: 输出音频格式（wav/mp3）
         lang: 语言代码（ZH/EN等）
     """
-    from indextts.infer_v2 import IndexTTS2
+    from indextts.infer_v2_5 import IndexTTS2
     fname = path.join(tempfile.gettempdir(), uuid.uuid4().hex + '.' + fmt)
     tts = IndexTTS2(cfg_path=path.join(model_dir, 'config.yaml'), model_dir=model_dir)
     tts.infer(spk_audio_prompt=ref_audio, text=text, output_path=fname, lang=lang, verbose=True)
