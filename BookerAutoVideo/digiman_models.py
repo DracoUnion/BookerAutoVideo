@@ -3,7 +3,7 @@
 工作流：文案 + 额外要求 → 口播稿（LLM）→ 音频轨（声音样本 / edge-tts）
 → 数字人视频提示词（LLM）→ Seedance 图生视频（肖像作参考图/首帧）→ ffmpeg 混音。
 """
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -30,7 +30,7 @@ class AudioInfo(BaseModel):
 
 
 class DigimanVideoTask(BaseModel):
-    """Seedance 图生视频任务记录。"""
+    """Seedance 图生视频任务记录（保留以兼容旧 state）。"""
     task_id: str = Field(..., description='方舟任务 ID')
     status: str = Field(..., description='任务状态：succeeded / failed')
     video_url: Optional[str] = Field(default=None, description='生成视频 URL（成功时）')
@@ -45,14 +45,29 @@ class DigimanVideoTask(BaseModel):
     model: str = Field(..., description='生成模型名称')
 
 
+class SentenceSegment(BaseModel):
+    """单句视频片段记录（分段并行生成后拼接）。"""
+    index: int = Field(..., description='句子索引（从 0 开始）')
+    sentence: str = Field(..., description='句子正文')
+    prompt: str = Field(default='', description='该句对应的图生视频提示词')
+    task_id: str = Field(default='', description='Seedance 图生视频任务 ID')
+    status: str = Field(default='pending', description='pending / running / succeeded / failed')
+    video_url: Optional[str] = Field(default=None, description='片段视频 URL（成功时）')
+    segment_path: Optional[str] = Field(default=None, description='片段本地文件路径')
+    duration: int = Field(default=0, description='该片段目标生成时长（秒）')
+    error: Optional[str] = Field(default=None, description='错误信息（失败时）')
+
+
 class DigimanState(BaseModel):
     """全流程状态（断点续跑核心）。"""
     key: str = Field(..., description='输入特征 md5（缓存键）')
     stage: str = Field(
         default='init',
-        description='已完成阶段：init / done_koubo / done_audio / done_prompt / done_video / done_mux')
+        description='已完成阶段：init / done_koubo / done_audio / done_prompt / done_segments / done_merged / done_mux')
     koubo: Optional[KouboResult] = Field(default=None, description='口播稿结果')
     video_prompt: Optional[VideoPromptResult] = Field(default=None, description='数字人视频提示词')
     audio: Optional[AudioInfo] = Field(default=None, description='音频轨信息')
-    video_task: Optional[DigimanVideoTask] = Field(default=None, description='Seedance 图生视频任务记录')
+    video_task: Optional[DigimanVideoTask] = Field(default=None, description='Seedance 图生视频任务记录（兼容旧 state）')
+    segments: Optional[List[SentenceSegment]] = Field(default=None, description='分段视频任务列表')
+    merged_video: Optional[str] = Field(default=None, description='拼接后的分段视频本地路径')
     output_path: Optional[str] = Field(default=None, description='最终数字人视频本地路径')

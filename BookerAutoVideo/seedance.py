@@ -8,7 +8,7 @@
   一次请求即返回图片结果，data[0].url 为下载地址，无需轮询。
   为保持既有 create_image_task / wait_image_task 的“提交—等待”语义，
   本模块在 create 阶段完成同步生成并缓存结果，wait 阶段直接返回；
-  跨进程续跑时缓存为空，wait 会抛错，由上层（copy_video）回退到重新生成。
+  跨进程续跑时缓存为空，wait 会抛错，由上层编排器回退到重新生成。
 
 - 图生视频（异步）：POST {base}/contents/generations/tasks 得到任务 id，
   再 GET {base}/contents/generations/tasks/{id} 轮询直到 status 为终态，
@@ -349,7 +349,7 @@ class SeedanceClient:
                         poll_interval: Optional[int] = None) -> str:
         """轮询图生视频任务直到终态，返回生成视频的 URL。
 
-        任务 id 为方舟真实 id，可跨进程续查（配合 copy_video 的续跑逻辑）。
+        任务 id 为方舟真实 id，可跨进程续查（配合上层编排器的续跑逻辑）。
         """
         timeout = timeout or self.timeout
         poll_interval = poll_interval or self.poll_interval

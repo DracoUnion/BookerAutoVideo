@@ -1,30 +1,35 @@
-"""digiman 子命令编排器：文案 → 口播稿 → 音频 → Seedance 数字人视频 → 混音。
+"""digiman 子命令编排器：文案 → 口播稿 → 音频 → 切句 → 并发 Seedance 分段视频 → 拼接 → 混音。
 
 工作流：
   [1] 口播稿      LLM（KOUBO_PMT）根据文案 + 额外要求（-ec）改写口播稿
   [2] 音频轨      传入声音样本则直接用；否则用 edge-tts 按给定说话人合成口播稿
-  [3] 视频提示词  LLM 把口播稿组织成 Seedance 图生视频提示词
-  [4] Seedance    肖像作参考图/首帧，生成数字人视频并下载
-  [5] ffmpeg 混音  把音频轨叠加到视频上，得到最终数字人视频
+  [3] 视频提示词  LLM 把整段口播稿组织成 Seedance 图生视频提示词（干跑到此）
+  [3.5] 切句      把口播稿切成多个 50~100 字的句子，逐句生成视频提示词
+  [4] Seedance    并发为每句生成图生视频片段（肖像作参考图/首帧）并下载
+  [4.5] 拼接      ffmpeg 按顺序把各分段片段拼接成完整视频
+  [5] ffmpeg 混音  把音频轨叠加到拼接视频上，得到最终数字人视频
 
-支持断点续跑（state.yaml）、干跑模式（--dry-run 只到 [1]–[3]）、强制重跑（--force）。
+支持断点续跑（state.yaml）、干跑模式（--dry-run 只到 [3]）、强制重跑（--force）。
 """
 import os
-import json
 import time
 import logging
 import re
 from os import path
-from typing import Optional
+from typing import List, Optional
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .util import (
     safe_mkdir, is_pic, is_audio, extname,
     edgetts_cli, read_text, write_text,
     read_yaml_model, write_yaml_model,
 )
-from .ffmpeg import merge_video_audio, audio_len
+from .ffmpeg import merge_video_audio, audio_len, cat
 from .digiman_agent import DigimanAgent
-from .digiman_models import KouboResult, VideoPromptResult, AudioInfo, DigimanVideoTask, DigimanState
+from .digiman_models import (
+    KouboResult, VideoPromptResult, AudioInfo,
+    DigimanState, SentenceSegment,
+)
 from .digiman_pmt import gen_objs_md5
 from .seedance import (
     SeedanceAuthError, SeedanceTimeoutError, SeedanceError,
@@ -44,7 +49,7 @@ EXIT_DOWNLOAD_FAIL = 6    # 下载失败
 
 
 class DigimanOrchestrator:
-    """协调数字人口播视频五阶段：口播稿 → 音频 → 视频提示词 → Seedance → 混音。"""
+    """协调数字人口播视频流程：口播稿 → 音频 → 切句 → 并发分段视频 → 拼接 → 混音。"""
 
     def __init__(self, args):
         self.args = args
@@ -174,120 +179,204 @@ class DigimanOrchestrator:
         logger.info(f'[3] 视频提示词完成（{len(res.prompt)} 字）→ {f}')
         return res
 
-    # ── [4] Seedance 图生视频 ──────────────────────────────
+    # ── [3.5] 切句 + 逐句生成视频提示词 ───────────────────────────
 
-    def _resolve_duration(self) -> int:
-        """目标视频时长：--duration>0 用之；否则按音频长度自动（夹在 [4, max-duration]）。"""
+    @staticmethod
+    def _split_sentences(koubo: str, min_len: int = 50, max_len: int = 100) -> List[str]:
+        """把口播稿切成多个 min_len~max_len 字的句子。
+
+        先按中文句末标点与换行切成基础片段（保留标点），再贪心合并，
+        使每句长度不超过 max_len；尽量不小于 min_len，最后一句可短于 min_len。
+        """
+        if not koubo:
+            return []
+        parts = [p.strip() for p in re.split(r'(?<=[。！？…；\n])', koubo) if p.strip()]
+        sentences: List[str] = []
+        buf = ''
+        for p in parts:
+            candidate = (buf + p) if buf else p
+            if len(candidate) <= max_len:
+                buf = candidate
+                continue
+            # candidate 超过上限：先把已达标的 buf 切出（buf 一直保持 <= max_len）
+            if buf and len(buf) >= min_len:
+                sentences.append(buf)
+                buf = ''
+            # 现在处理超长的 candidate：按 max_len 强行截断
+            if len(candidate) > max_len:
+                sentences.append(candidate[:max_len])
+                buf = candidate[max_len:]
+            else:
+                buf = candidate
+        if buf:
+            sentences.append(buf)
+        # 合并过短的尾巴到前一句（只在不超 max_len 时合并），尽量满足 min_len
+        merged: List[str] = []
+        for s in sentences:
+            if merged and len(s) < min_len and len(merged[-1]) + len(s) <= max_len:
+                merged[-1] += s
+            else:
+                merged.append(s)
+        return [s for s in merged if s]
+
+    def step_split_and_prompt(self, koubo: KouboResult) -> List[SentenceSegment]:
+        """[3.5] 把口播稿切句，并为每句生成图生视频提示词（有缓存则复用）。"""
+        min_len = int(getattr(self.args, 'seg_min_len', 50) or 50)
+        max_len = int(getattr(self.args, 'seg_max_len', 100) or 100)
+        sentences = self._split_sentences(koubo.koubo, min_len=min_len, max_len=max_len)
+        if not sentences:
+            logger.error('口播稿切句为空，无法生成分段视频')
+            raise SystemExit(EXIT_ERROR)
+        logger.info(f'[3.5] 口播稿切句共 {len(sentences)} 句（{min_len}~{max_len} 字/句）')
+        segments: List[SentenceSegment] = []
+        for i, sentence in enumerate(sentences):
+            seg = SentenceSegment(index=i, sentence=sentence, status='pending')
+            # 提示词有文件缓存，命中则直接复用，未命中则调 LLM（句数通常不多，串行足够）
+            res = self.agent.gen_sentence_prompt(sentence, self._speaker_desc())
+            seg.prompt = res.prompt
+            segments.append(seg)
+        self.state.segments = segments
+        self.state.stage = 'done_segments'
+        self._save_state()
+        logger.info(f'[3.5] 分段提示词全部生成完毕，共 {len(segments)} 段')
+        return segments
+
+    # ── [4] Seedance 并发图生视频 ─────────────────────────────────
+
+    def _resolve_duration_per_seg(self, n_seg: int) -> int:
+        """每段目标时长：按音频总时长均分，夹在 [4, max-duration]。"""
         audio_dur = self.audio.duration if self.audio else 0.0
-        explicit = int(getattr(self.args, 'duration', 0) or 0)
         cap = int(getattr(self.args, 'max_duration', 12) or 12)
-        if explicit > 0:
-            dur = explicit
+        if audio_dur > 0 and n_seg > 0:
+            dur = max(4, min(round(audio_dur / n_seg), cap))
         else:
-            dur = round(audio_dur) if audio_dur > 0 else 8
-            dur = max(4, min(dur, cap))
-        if audio_dur > 0 and dur < audio_dur:
-            logger.warning(f'[Seedance] 目标时长 {dur}s 短于音频 {audio_dur:.1f}s，'
-                           f'混音后音频将按视频长度截断')
+            dur = max(4, min(8, cap))
         return dur
 
-    def step_seedance(self, prompt: VideoPromptResult) -> DigimanVideoTask:
-        logger.info('[4] Seedance 生成数字人视频')
-        duration = self._resolve_duration()
-        model = self.args.seedance_model or 'seedance-2.0'
+    def _gen_one_segment(self, seg: SentenceSegment, duration: int,
+                         model: str) -> SentenceSegment:
+        """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。"""
         client = create_client_from_args(self.args)
-        raw = self._f('raw.mp4')
-
-        prev = self.state.video_task
-        task_id, video_url = None, None
-        if prev and not self.force:
-            if prev.video_url and path.isfile(raw) and path.getsize(raw):
-                logger.info(f'[4] cache hit，复用已下载视频 {raw}')
-                return prev
-            if prev.task_id:
-                logger.info(f'[4] 发现未完成任务 {prev.task_id}，续查状态')
-                task_id = prev.task_id
-                try:
-                    video_url = client.wait_video_task(task_id, timeout=30)
-                except Exception as ex:
-                    logger.warning(f'[4] 续查任务失败，将重新创建：{ex}')
-                    task_id, video_url = None, None
-
-        if not task_id:
-            try:
-                logger.info(f'[4] 创建图生视频任务：duration={duration}s, '
-                             f'ratio={self.args.ratio}, resolution={self.args.resolution}')
-                task_id = client.create_video_task(
-                    prompt.prompt,
-                    duration=duration, resolution=self.args.resolution,
-                    ratio=self.args.ratio, audio=False, model=model,
-                    first_frame=self.args.portrait,
-                    ref_images=[self.args.portrait])
-                # 立即落盘 task_id（方舟真实 id），超时/中断后可跨进程续查
-                partial = DigimanVideoTask(
-                    task_id=task_id, status='running', video_url=None,
-                    created_at=time.time(), updated_at=time.time(),
-                    prompt=prompt.prompt, portrait=self.args.portrait,
-                    duration=duration, resolution=self.args.resolution,
-                    ratio=self.args.ratio, model=model)
-                self.state.video_task = partial
-                self.state.stage = 'done_video'
-                self._save_state()
-                write_text(self._f('video_task.json'),
-                           json.dumps(partial.model_dump(), ensure_ascii=False, indent=2))
-                video_url = client.wait_video_task(task_id)
-            except SeedanceAuthError as ex:
-                logger.error(f'[4] {ex}')
-                raise SystemExit(EXIT_AUTH)
-            except SeedanceTimeoutError as ex:
-                logger.error(f'[4] {ex}（task_id={task_id} 已落盘，可续跑）')
-                self._save_state()
-                raise SystemExit(EXIT_POLL_TIMEOUT)
-            except SeedanceError as ex:
-                logger.error(f'[4] {ex}')
-                raise SystemExit(EXIT_ERROR)
-
-        task = DigimanVideoTask(
-            task_id=task_id, status='succeeded', video_url=video_url,
-            created_at=(prev.created_at if prev and prev.task_id == task_id else time.time()),
-            updated_at=time.time(),
-            prompt=prompt.prompt, portrait=self.args.portrait,
-            duration=duration, resolution=self.args.resolution,
-            ratio=self.args.ratio, model=model)
-        self.state.video_task = task
-        self.state.stage = 'done_video'
-        self._save_state()
-        write_text(self._f('video_task.json'),
-                   json.dumps(task.model_dump(), ensure_ascii=False, indent=2))
-
-        if not (path.isfile(raw) and path.getsize(raw)):
-            try:
+        raw = self._f(f'seg_{seg.index:03d}.mp4')
+        logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s')
+        try:
+            task_id = client.create_video_task(
+                seg.prompt,
+                duration=duration, resolution=self.args.resolution,
+                ratio=self.args.ratio, audio=False, model=model,
+                first_frame=self.args.portrait,
+                ref_images=[self.args.portrait])
+            seg.task_id = task_id
+            seg.status = 'running'
+            video_url = client.wait_video_task(task_id)
+            seg.video_url = video_url
+            seg.status = 'succeeded'
+            if not (path.isfile(raw) and path.getsize(raw)):
                 client.download_video(video_url, raw, max_retries=3)
-            except SeedanceError as ex:
-                logger.error(f'[4] 下载失败：{ex}')
-                raise SystemExit(EXIT_DOWNLOAD_FAIL)
-        logger.info(f'[4] 数字人视频已下载：{raw}')
-        return task
+            seg.segment_path = raw
+            logger.info(f'[4] 段 {seg.index} 完成：{raw}')
+        except SeedanceAuthError as ex:
+            seg.status = 'failed'
+            seg.error = str(ex)
+            logger.error(f'[4] 段 {seg.index} 鉴权失败：{ex}')
+            raise
+        except SeedanceTimeoutError as ex:
+            seg.status = 'failed'
+            seg.error = str(ex)
+            logger.error(f'[4] 段 {seg.index} 轮询超时：{ex}')
+        except SeedanceError as ex:
+            seg.status = 'failed'
+            seg.error = str(ex)
+            logger.error(f'[4] 段 {seg.index} 失败：{ex}')
+        return seg
+
+    def step_seedance_segments(self, segments: List[SentenceSegment]) -> List[SentenceSegment]:
+        """[4] 并发为每句提交图生视频任务，轮询并下载片段。"""
+        duration = self._resolve_duration_per_seg(len(segments))
+        model = self.args.seedance_model or 'seedance-2.0'
+        # 断点续跑：已有本地片段的段跳过
+        pending = [s for s in segments
+                   if not (s.segment_path and path.isfile(s.segment_path) and path.getsize(s.segment_path))]
+        if not pending:
+            logger.info('[4] 所有片段已有本地文件，跳过生成')
+            return segments
+        logger.info(f'[4] 并发生成 {len(pending)} 段视频（每段 {duration}s，模型 {model}）')
+        results = {s.index: s for s in segments}
+        auth_failed = False
+        with ThreadPoolExecutor(max_workers=min(len(pending), 8)) as pool:
+            futures = {
+                pool.submit(self._gen_one_segment, s, duration, model): s.index
+                for s in pending
+            }
+            for fut in as_completed(futures):
+                idx = futures[fut]
+                try:
+                    seg = fut.result()
+                except SeedanceAuthError:
+                    auth_failed = True
+                    continue
+                results[idx] = seg
+                # 仅主线程更新状态与落盘，保持线程安全
+                self.state.segments = [results[i] for i in sorted(results)]
+                self._save_state()
+        if auth_failed:
+            raise SystemExit(EXIT_AUTH)
+        # 状态汇总
+        ok = [s for s in segments if s.status == 'succeeded' and s.segment_path]
+        fail = [s for s in segments if s.status == 'failed']
+        logger.info(f'[4] 分段生成完毕：成功 {len(ok)} 段，失败 {len(fail)} 段')
+        for s in fail:
+            logger.warning(f'[4] 段 {s.index} 失败：{s.error}')
+        if not ok:
+            logger.error('[4] 没有任何片段生成成功')
+            raise SystemExit(EXIT_ERROR)
+        self.state.segments = segments
+        self.state.stage = 'done_segments'
+        self._save_state()
+        return segments
+
+    def step_merge_segments(self, segments: List[SentenceSegment]) -> str:
+        """[4.5] ffmpeg concat 按顺序把各分段片段拼接成完整视频。"""
+        ok = [s for s in segments
+              if s.status == 'succeeded' and s.segment_path
+              and path.isfile(s.segment_path) and path.getsize(s.segment_path)]
+        if not ok:
+            logger.error('[4.5] 没有可拼接的片段')
+            raise SystemExit(EXIT_ERROR)
+        ok.sort(key=lambda s: s.index)
+        videos = [open(s.segment_path, 'rb').read() for s in ok]
+        merged = cat(videos, fmt='mp4')
+        if not merged:
+            logger.error('[4.5] ffmpeg 拼接失败')
+            raise SystemExit(EXIT_ERROR)
+        merged_path = self._f('merged_segments.mp4')
+        open(merged_path, 'wb').write(merged)
+        self.state.merged_video = merged_path
+        self.state.stage = 'done_merged'
+        self._save_state()
+        logger.info(f'[4.5] 分段拼接完成：{merged_path} ({len(merged)} bytes, {len(ok)} 段)')
+        return merged_path
 
     # ── [5] ffmpeg 混音 ────────────────────────────────────
 
-    def step_mux(self, task: DigimanVideoTask) -> str:
+    def step_mux(self, merged_path: Optional[str] = None) -> str:
         raw = self._f('raw.mp4')
-        if not (path.isfile(raw) and path.getsize(raw)):
-            logger.error(f'[5] 未找到 Seedance 原始视频：{raw}')
+        video_path = merged_path or raw
+        if not (path.isfile(video_path) and path.getsize(video_path)):
+            logger.error(f'[5] 未找到待混音视频：{video_path}')
             raise SystemExit(EXIT_ERROR)
 
         if self.args.no_mux:
-            self.state.output_path = raw
+            self.state.output_path = video_path
             self.state.stage = 'done_mux'
-            logger.info(f'[5] --no-mux，直接输出 Seedance 原始视频：{raw}')
-            return raw
+            logger.info(f'[5] --no-mux，直接输出视频：{video_path}')
+            return video_path
 
         if not self.audio:
-            logger.warning('[5] 无音频轨，跳过混音，输出 Seedance 原始视频')
-            self.state.output_path = raw
+            logger.warning('[5] 无音频轨，跳过混音，输出原始视频')
+            self.state.output_path = video_path
             self.state.stage = 'done_mux'
-            return raw
+            return video_path
 
         final = self._f(f'digiman_{self.key[:8]}.mp4')
         if not self.force and path.isfile(final) and path.getsize(final):
@@ -296,19 +385,19 @@ class DigimanOrchestrator:
             logger.info(f'[5] cache hit，最终视频已存在：{final}')
             return final
 
-        raw_bytes = open(raw, 'rb').read()
+        video_bytes = open(video_path, 'rb').read()
         audio_bytes = open(self.audio.path, 'rb').read()
         try:
             merged = merge_video_audio(
-                raw_bytes, audio_bytes, video_fmt='mp4', audio_fmt=self.audio.fmt)
+                video_bytes, audio_bytes, video_fmt='mp4', audio_fmt=self.audio.fmt)
         except Exception as ex:
-            logger.error(f'[5] ffmpeg 混音失败：{ex}，改输出 Seedance 原始视频')
+            logger.error(f'[5] ffmpeg 混音失败：{ex}，改输出原始视频')
             merged = b''
         if not merged:
-            self.state.output_path = raw
+            self.state.output_path = video_path
             self.state.stage = 'done_mux'
-            logger.warning(f'[5] 混音结果为空，输出 Seedance 原始视频：{raw}')
-            return raw
+            logger.warning(f'[5] 混音结果为空，输出原始视频：{video_path}')
+            return video_path
 
         open(final, 'wb').write(merged)
         self.state.output_path = final
@@ -355,8 +444,21 @@ class DigimanOrchestrator:
             logger.info(f'[*] dry-run 完成（未生成视频），总耗时 {time.time() - t0:.1f}s')
             return
 
-        task = self.step_seedance(prompt)
-        final = self.step_mux(task)
+        # [3.5] 切句 + 生成各句提示词（断点续跑：已有段则复用）
+        segments = self.state.segments
+        if not self.force and segments:
+            logger.info(f'[3.5] cache hit，复用已有 {len(segments)} 个分段提示词')
+        else:
+            segments = self.step_split_and_prompt(koubo)
+
+        # [4] 并发生成各段视频
+        segments = self.step_seedance_segments(segments)
+
+        # [4.5] 拼接分段视频
+        merged_path = self.step_merge_segments(segments)
+
+        # [5] 混音
+        final = self.step_mux(merged_path)
         self._save_state()
         logger.info(f'[*] 数字人视频已生成：{final}，总耗时 {time.time() - t0:.1f}s')
 
@@ -374,7 +476,7 @@ def reg_subparser(subparsers):
     """注册 digiman 子命令。"""
     parser = subparsers.add_parser(
         'digiman',
-        help='数字人口播视频：文案 → 口播稿 → 音频（声音样本/edge-tts）→ Seedance 图生视频 → 混音',
+        help='数字人口播视频：文案 → 口播稿 → 音频（声音样本/edge-tts）→ Seedance 分段图生视频 → 拼接 → 混音',
     )
     parser.add_argument('portrait', help='肖像图片路径（数字人形象）')
     parser.add_argument('copy', help='文案（文件路径或直接文本）')
@@ -387,6 +489,11 @@ def reg_subparser(subparsers):
                         help='edge-tts 说话人（无声音样本时用，默认 zh-CN-XiaoyiNeural）')
     parser.add_argument('--tts-rate', default='-10%', help='edge-tts 语速（默认 -10%%）')
     parser.add_argument('--tts-volume', default='+0%', help='edge-tts 音量（默认 +0%%）')
+    # 分句
+    parser.add_argument('--seg-min-len', type=int, default=50,
+                        help='分句最小字数（默认 50）')
+    parser.add_argument('--seg-max-len', type=int, default=100,
+                        help='分句最大字数（默认 100）')
     # Seedance
     parser.add_argument('--duration', type=int, default=0,
                         help='视频时长（秒，0=按音频长度自动，默认 0）')

@@ -10,7 +10,7 @@ from os import path
 from .util import read_yaml_model, write_yaml_model
 from .openai import OpenAIClient
 from .digiman_pmt import (
-    KOUBO_PMT, DIGIMAN_VIDEO_PMT,
+    KOUBO_PMT, DIGIMAN_VIDEO_PMT, SENTENCE_VIDEO_PMT,
     render_prompt, ext_cont_block, gen_objs_md5,
 )
 from .digiman_models import KouboResult, VideoPromptResult
@@ -67,5 +67,24 @@ class DigimanAgent:
             prompt = (f'参考肖像图中的人物对着镜头自然口播，口型表情自然，'
                       f'形象保持不变。口播内容：{koubo.koubo}')
         res = VideoPromptResult(prompt=prompt, koubo=koubo.koubo)
+        write_yaml_model(cache, res)
+        return res
+
+    # ── 步骤 3：单句视频提示词（分段并发生成用） ───────────────────
+
+    def gen_sentence_prompt(self, sentence: str, speaker: str) -> VideoPromptResult:
+        """把单句口播内容组织成提交给 Seedance 的图生视频提示词。"""
+        key = gen_objs_md5(sentence, speaker, 'sentence_prompt')
+        cache = self._cache('sentence_prompt', key)
+        r = read_yaml_model(cache, VideoPromptResult)
+        if r:
+            return r
+        ques = render_prompt(SENTENCE_VIDEO_PMT, speaker=speaker, sentence=sentence)
+        prompt = self.oa.ask_chatgpt_retry(
+            ques, self.model, self.args, parse_output=ext_cont_block).strip()
+        if not prompt:
+            prompt = (f'参考肖像图中的人物对着镜头自然口播这一句话，口型表情自然，'
+                      f'形象保持不变。口播内容：{sentence}')
+        res = VideoPromptResult(prompt=prompt, koubo=sentence)
         write_yaml_model(cache, res)
         return res
