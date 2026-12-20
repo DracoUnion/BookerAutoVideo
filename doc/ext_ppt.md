@@ -62,7 +62,6 @@ from os import path
 from imgyaso import adathres, adathres_bts
 from .util import *
 from .imgsim import *
-import easyocr
 import PIL
 from .clip import *
 import torchvision as tv
@@ -72,13 +71,11 @@ DIR_F = 'forward'
 DIR_B = 'backward'
 DIR_T = 'twoway'
 
-ocr_reader = None
 PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
 ```
 
 这些是全局变量和常量：
 - `DIR_F / DIR_B / DIR_T`：计算帧间差的方向，分别是“正向”、“反向”、“双向”。
-- `ocr_reader`：EasyOCR 阅读器的全局单例，用于提取图片中的文字（目前代码里被注释掉了，但保留了接口）。
 
 子命令的参数定义在 `reg_subparser` 里：
 
@@ -342,7 +339,7 @@ def calc_diffs(frames, args, diff_func, src_prop='img', diff_prop='diff'):
 
 使用多线程池 `ThreadPoolExecutor` 并行计算，提升处理速度。
 
-### 6. （可选，被注释掉）OCR 文字过滤和 PPT 模型分类
+### 6. （可选，被注释掉）PPT 模型分类
 
 代码里还留了两个被注释掉的过滤方案，可以作为扩展参考：
 
@@ -365,30 +362,12 @@ def filter_by_ppt_model(frames, args):
     for f, p, l in zip(frames, probs, is_ppt):
         print(f"{f['time']}: {p}, {l}")
     return [f for f, l in zip(frames, is_ppt) if l]
-
-def filter_by_ocr(frames, args):
-    if args.ocr <= 0: return frames
-    for f in frames:
-        f['text'] = img2text(f['img'])
-    frames = [f for f in frames if f['text']]
-    ...
-    while True:
-        ...
-        calc_text_diffs(frames, args)
-        ...
-        frames = [
-            f for f in frames
-            if f['textDiff'] >= args.ocr
-        ]
-        ...
-    return frames
 '''
 ```
 
 - `filter_by_ppt_model`：用训练好的 ResNet18 模型直接判断一张图是不是 PPT；
-- `filter_by_ocr`：用 EasyOCR 识别图里的文字，如果两帧的文字高度相似（n-gram 差异小），就认为是同一张幻灯片，只保留一帧。
 
-这两个方案目前被注释掉了，主要是因为第一步的颜色+纹理过滤 + 第二步的帧间差过滤，对大多数录屏视频已经足够了。
+这个方案目前被注释掉了，主要是因为第一步的颜色+纹理过滤 + 第二步的帧间差过滤，对大多数录屏视频已经足够了。
 
 ### 7. 图像优化和保存
 
@@ -396,7 +375,6 @@ def filter_by_ocr(frames, args):
 
 ```python
 for f in frames:
-    if 'text' in f: del f['text']
     img = bytes(cv2.imencode(
         '.png', f['img'], 
         [cv2.IMWRITE_PNG_COMPRESSION, 9]
@@ -660,6 +638,6 @@ python -m BookerAutoVideo ext-ppt 课程视频.mp4 --bottom 0.1
 | 帧间差 | 像素 L1 差异 | 只保留“幻灯片切换”的关键帧 |
 | 压缩 | pngquant 等 | 减小输出图片体积 |
 
-如果你的视频里 PPT 特征很明显（白底黑字、切换频繁），这个子命令已经能很好用了。如果遇到特殊情况（比如 PPT 里有大量彩色插图、或者讲师长期占据画面中心），可以考虑把代码里被注释掉的 `filter_by_ppt_model` 或 `filter_by_ocr` 重新启用，或者调整 `color`、`hog`、`diff-thres` 等阈值参数。
+如果你的视频里 PPT 特征很明显（白底黑字、切换频繁），这个子命令已经能很好用了。如果遇到特殊情况（比如 PPT 里有大量彩色插图、或者讲师长期占据画面中心），可以考虑把代码里被注释掉的 `filter_by_ppt_model` 重新启用，或者调整 `color`、`hog`、`diff-thres` 等阈值参数。
 
 希望这篇文章能帮你理解并上手 `ext-ppt`，祝你提取 PPT 顺利！

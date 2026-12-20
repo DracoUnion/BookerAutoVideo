@@ -12,7 +12,6 @@ from imgyaso import adathres, adathres_bts
 from .util import *
 from .imgsim import *
 from .ffmpeg import *
-import easyocr
 import PIL
 from .clip import *
 import torchvision as tv
@@ -22,7 +21,6 @@ DIR_F = 'forward'
 DIR_B = 'backward'
 DIR_T = 'twoway'
 
-ocr_reader = None
 PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
 
 def preproc_imgs(imgs):
@@ -66,20 +64,6 @@ def load_ppt_ext_model(model_path=None, freeze_nonlast=True):
                 param.requires_grad = False
             
     return model
-
-def img2text(img):
-    global ocr_reader
-    if not ocr_reader:
-        ocr_reader = easyocr.Reader(['ch_sim', 'en'])
-        
-    img = cv2.imencode(
-        '.png', img, 
-        [cv2.IMWRITE_PNG_COMPRESSION , 9]
-    )[1]
-    img = adathres_bts(bytes(img))
-    res = ocr_reader.readtext(img)
-    text = '\n'.join([line[1] for line in res])
-    return text
 
 def nsec2hms(nsec):
     nsec = int(nsec)
@@ -154,29 +138,6 @@ def filter_by_ppt_model(frames, args):
     for f, p, l in zip(frames, probs, is_ppt):
         print(f"{f['time']}: {p}, {l}")
     return [f for f, l in zip(frames, is_ppt) if l]
-
-def filter_by_ocr(frames, args):
-    if args.ocr <= 0: return frames
-    for f in frames:
-        f['text'] = img2text(f['img'])
-    frames = [f for f in frames if f['text']]
-    for f in frames:
-        print(f"time {nsec2hms(f['time'])} text: {json.dumps(f['text'], ensure_ascii=False)}")
-    print('=' * 30)
-    while True:
-        nframe = len(frames)
-        # 计算文字差异
-        calc_text_diffs(frames, args)
-        for f in frames:
-            print(f"time {nsec2hms(f['time'])} textDiff: {f['textDiff']:.16f}")
-        print('=' * 30)
-        # 计算关键帧
-        frames = [
-            f for f in frames
-            if f['textDiff'] >= args.ocr
-        ]
-        if nframe == len(frames): break
-    return frames
 '''
 
 def check_cut_args(args):
@@ -253,13 +214,10 @@ def extract_ppt(args):
         if frames:
             frames = filter_repeat(frames, args)
     '''
-    # 第三个过滤：OCR 之后根据文字过滤语义相似幻灯片
-    # frames = filter_by_ocr(frames, args)
     # 优化图像
     for f in frames:
-        if 'text' in f: del f['text']
         img = bytes(cv2.imencode(
-            '.png', f['img'], 
+            '.png', f['img'],
             [cv2.IMWRITE_PNG_COMPRESSION, 9]
         )[1])
         f['img'] = opti_img(img, args.opti_mode, 8)
