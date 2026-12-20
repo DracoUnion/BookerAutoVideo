@@ -32,7 +32,8 @@ indextts_model = None
 
 def init_indextts(args):
     global indextts_model
-    indextts_model = load_indextts(args.indextts)
+    if args.tts_model == 'indextts':
+        indextts_model = load_indextts(args.indextts)
 
 def ttv(text, args):
     hash_ = hashlib.md5(text.encode('utf8')).hexdigest()
