@@ -3,7 +3,7 @@ opencv-python
 scipy
 imgyaso
 librosa
-index-tts
+indextts
 pyyaml
 EpubCrawler
 openai
