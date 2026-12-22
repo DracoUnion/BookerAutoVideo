@@ -60,8 +60,9 @@ def _run(cmd: List[str]) -> str:
 
 
 def _probe(video: str) -> ReProbe:
-    """S1：解析 ffmpeg -i 的容器/流信息。"""
-    text = _run([_ffmpeg(), '-hide_banner', '-i', video, '-f', 'null', '-'])
+    """S1：解析 ffmpeg -i 的容器/流信息（仅读 banner，不解码，秒级返回）。"""
+    # 不给输出文件：ffmpeg 打印 banner（Duration/Stream 信息）后即报错退出，不做全片解码
+    text = _run([_ffmpeg(), '-hide_banner', '-i', video])
     low = text.lower()
 
     def m(rx: str, s: str = text, group: int = 1) -> str:
