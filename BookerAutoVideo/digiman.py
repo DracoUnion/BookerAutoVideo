@@ -98,7 +98,7 @@ class DigimanOrchestrator:
         return gen_objs_md5(
             os.path.abspath(a.portrait), copy_text, a.extra_command,
             os.path.abspath(a.voice_sample) if a.voice_sample else '',
-            a.tts_model_dir, a.tts_ref_audio,
+            a.indextts, a.tts_ref_audio,
             a.resolution, a.ratio, str(a.duration), str(a.max_duration),
             str(getattr(a, 'seedance_model', '')),
         )
@@ -125,41 +125,26 @@ class DigimanOrchestrator:
     def step_audio(self, koubo: KouboResult) -> AudioInfo:
         logger.info('[2] 生成 / 采用音频轨')
         vs = self.args.voice_sample
-        if vs:
-            if not path.isfile(vs):
-                logger.error(f'声音样本不存在：{vs}')
-                raise SystemExit(EXIT_ERROR)
-            if not is_audio(vs):
-                logger.warning(f'声音样本扩展名非音频（{extname(vs)}），仍按音频处理')
-            data = open(vs, 'rb').read()
-            if not data:
-                logger.error(f'声音样本为空：{vs}')
-                raise SystemExit(EXIT_ERROR)
-            fmt = extname(vs) or 'mp3'
-            fpath = self._f(f'audio.{fmt}')
-            open(fpath, 'wb').write(data)
-            info = AudioInfo(source='voice_sample', path=fpath, fmt=fmt,
-                             duration=self._audio_duration(data))
-            logger.info(f'[2] 采用声音样本（{fmt}）→ {fpath}')
-        else:
-            voice = config.get('ttsModelDir', '') or 'index-tts'
-            logger.info(f'[2] 无声音样本，用 index-tts 按模型 {self.args.tts_model_dir} 合成口播稿')
-            koubo = koubo.koubo.replace('\n', '')
-            koubo = re.sub(r'【.+?】', '', koubo)
-            koubo = re.sub(r'（.+?）', '', koubo)
-            data = indextts_tts(
-                koubo,
-                model_dir=self.args.tts_model_dir,
-                ref_audio=self.args.tts_ref_audio,
-                fmt='mp3')
-            if not data:
-                logger.error('index-tts 合成失败（请确认已安装 index-tts 且模型目录可用）')
-                raise SystemExit(EXIT_ERROR)
-            fpath = self._f('audio.mp3')
-            open(fpath, 'wb').write(data)
-            info = AudioInfo(source='index_tts', path=fpath, fmt='mp3',
-                             voice=voice, duration=self._audio_duration(data))
-            logger.info(f'[2] index-tts 合成完成（{voice}）→ {fpath}')
+        if not vs:
+            vs = path.join(
+                path.dirname(__file__), 
+                'asset', 'sample.mp3',
+            )
+        if not path.isfile(vs):
+            logger.error(f'声音样本不存在：{vs}')
+            raise SystemExit(EXIT_ERROR)
+        if not is_audio(vs):
+            logger.warning(f'声音样本扩展名非音频（{extname(vs)}），仍按音频处理')
+        data = open(vs, 'rb').read()
+        if not data:
+            logger.error(f'声音样本为空：{vs}')
+            raise SystemExit(EXIT_ERROR)
+        fmt = extname(vs) or 'mp3'
+        fpath = self._f(f'audio.{fmt}')
+        open(fpath, 'wb').write(data)
+        info = AudioInfo(source='voice_sample', path=fpath, fmt=fmt,
+                            duration=self._audio_duration(data))
+        logger.info(f'[2] 采用声音样本（{fmt}）→ {fpath}')
         self.audio = info
         self.state.audio = info
         self.state.stage = 'done_audio'
