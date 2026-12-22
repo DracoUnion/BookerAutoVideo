@@ -279,6 +279,7 @@ class SeedanceClient:
         audio: bool = True,
         model: Optional[str] = None,
         first_frame: Optional[str] = None,
+        last_frame: Optional[str] = None,
         ref_images: Optional[List[str]] = None,
         max_ref_images: int = 9,
     ) -> str:
@@ -287,6 +288,11 @@ class SeedanceClient:
         Args:
             prompt: 视频提示词（改写文案）
             first_frame: 可选首帧图（URL / 本地路径 / data URI），role=first_frame
+            last_frame: 可选末帧图（URL / 本地路径 / data URI），role=last_frame。与
+                first_frame 搭配做首末帧插值（视频在 duration 内从首帧过渡到末帧）。
+                首末帧可同传，但二者都**不能**再混 reference_image——Seedance 不允许
+                首末帧与参考图同请求（会报 "first/last frame content cannot be mixed
+                with reference media content"）。
             ref_images: 参考图列表（URL / 本地路径 / data URI），每项 role=reference_image。
                 通常传入所有重绘关键帧。数量超过 max_ref_images（默认 9，Seedance 2.0
                 参考图上限）时截断并告警。
@@ -300,6 +306,12 @@ class SeedanceClient:
                 'type': 'image_url',
                 'image_url': {'url': _to_image_ref(first_frame)},
                 'role': 'first_frame',
+            })
+        if last_frame:
+            content.append({
+                'type': 'image_url',
+                'image_url': {'url': _to_image_ref(last_frame)},
+                'role': 'last_frame',
             })
 
         refs = list(ref_images or [])
@@ -324,7 +336,8 @@ class SeedanceClient:
         }
 
         logger.info(f'创建 Seedance 图生视频任务：model={model_id}, duration={duration}s, '
-                    f'ratio={ratio}, 参考图 {len(refs)} 张, 首帧 {"是" if first_frame else "否"}')
+                    f'ratio={ratio}, 参考图 {len(refs)} 张, '
+                    f'首帧 {"是" if first_frame else "否"}, 末帧 {"是" if last_frame else "否"}')
         logger.debug(f'提示词：{prompt[:200]}...')
 
         try:

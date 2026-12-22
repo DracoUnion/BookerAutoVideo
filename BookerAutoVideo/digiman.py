@@ -244,14 +244,16 @@ class DigimanOrchestrator:
         """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。"""
         client = create_client_from_args(self.args)
         raw = self._f(f'seg_{seg.index:03d}.mp4')
-        logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s')
+        last_frame = None if getattr(self.args, 'no_last_frame', False) else self.args.portrait
+        logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s, '
+                    f'首帧=肖像, 末帧={"肖像" if last_frame else "无"}')
         try:
             task_id = client.create_video_task(
                 seg.prompt,
                 duration=duration, resolution=self.args.resolution,
                 ratio=self.args.ratio, audio=False, model=model,
                 first_frame=self.args.portrait,
-                ref_images=[self.args.portrait])
+                last_frame=last_frame)
             seg.task_id = task_id
             seg.status = 'running'
             video_url = client.wait_video_task(task_id)
@@ -488,6 +490,8 @@ def reg_subparser(subparsers):
     parser.add_argument('--speaker-desc', default='', help='数字人形象描述（补充给视频提示词）')
     parser.add_argument('--poll-timeout', type=int, default=600, help='Seedance 轮询超时秒（默认 600）')
     parser.add_argument('--no-mux', action='store_true', help='跳过 ffmpeg 混音，直接输出 Seedance 原始视频')
+    parser.add_argument('--no-last-frame', action='store_true',
+                        help='末帧不锚定肖像（默认每段末帧也用肖像，与首帧同图做首末插值，消除段间跳帧）')
     # 通用
     parser.add_argument('--dry-run', action='store_true', help='只到口播稿/音频/视频提示词，不生成视频')
     parser.add_argument('--force', action='store_true', help='忽略缓存强制重跑')
