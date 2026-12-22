@@ -345,43 +345,80 @@ class SeedanceClient:
         logger.info(f'图生视频任务创建成功：task_id={task_id}')
         return task_id
 
+    def _query_video_task(self, task_id: str, use_list: bool):
+        """查询一次任务。返回 (task_dict_or_None, 本次查询后是否改用列表式)。
+
+        路径式 `GET .../tasks/{id}`（方舟/网关原生，cgt- id 可查）；404 时切换为
+        列表式 `GET .../tasks?filter.task_ids={id}`（部分网关未实现路径式端点）。
+        空体 / 非 JSON 响应（任务刚创建尚未可查）视为未就绪，返回 None 继续轮询。
+        """
+        path_url = f'{self.base_url}/contents/generations/tasks/{task_id}'
+        list_url = f'{self.base_url}/contents/generations/tasks'
+        try:
+            if use_list:
+                resp = self._http.get(list_url, params={'filter.task_ids': task_id},
+                                      timeout=self._request_timeout)
+            else:
+                resp = self._http.get(path_url, timeout=self._request_timeout)
+        except Exception as e:
+            logger.warning(f'查询图生视频任务失败：{e}，继续轮询')
+            return None, use_list
+
+        if resp.status_code in (401, 403):
+            raise SeedanceAuthError(
+                f'Seedance 鉴权失败（{resp.status_code}）：请检查 API Key 与 Base URL')
+        if not use_list and resp.status_code == 404:
+            logger.info('网关不支持路径式任务查询（404），改用列表式查询（filter.task_ids=）')
+            return None, True
+        if resp.status_code >= 400:
+            # 偶发网络/服务错误，继续轮询；鉴权错误上面已抛出
+            logger.warning(f'查询图生视频任务失败（HTTP {resp.status_code}）：'
+                          f'{self._ark_error(resp, "查询任务")}，继续轮询')
+            return None, use_list
+
+        # 空体 / 非 JSON（任务刚创建、网关尚未登记）→ 视为未就绪，继续轮询
+        try:
+            body = resp.json()
+        except ValueError:
+            logger.debug(f'任务查询返回空体/非 JSON（{len(resp.content)} 字节），继续轮询')
+            return None, use_list
+        if not body:
+            return None, use_list
+
+        if use_list:
+            items = (body or {}).get('items') or []
+            return (items[0] if items else None), True
+        return body, False
+
     def wait_video_task(self, task_id: str, timeout: Optional[int] = None,
                         poll_interval: Optional[int] = None) -> str:
         """轮询图生视频任务直到终态，返回生成视频的 URL。
 
         任务 id 为方舟真实 id，可跨进程续查（配合上层编排器的续跑逻辑）。
+        查询方式自动适配：路径式端点 404（如 flowgen 网关）时降级为列表式 ?id= 查询。
         """
         timeout = timeout or self.timeout
         poll_interval = poll_interval or self.poll_interval
-        url = f'{self.base_url}/contents/generations/tasks/{task_id}'
+        use_list = False
         start = time.time()
-        logger.info(f'开始轮询图生视频任务：task_id={task_id}, timeout={timeout}s, interval={poll_interval}s')
+        logger.info(f'开始轮询图生视频任务：task_id={task_id}, timeout={timeout}s, '
+                    f'interval={poll_interval}s')
 
         while time.time() - start < timeout:
-            try:
-                resp = self._http.get(url, timeout=self._request_timeout)
-            except Exception as e:
-                logger.warning(f'查询图生视频任务失败：{e}，继续轮询')
+            data, use_list = self._query_video_task(task_id, use_list)
+            if data is None:
                 time.sleep(poll_interval)
                 continue
 
-            if resp.status_code in (401, 403):
-                raise SeedanceAuthError(
-                    f'Seedance 鉴权失败（{resp.status_code}）：请检查 API Key 与 Base URL')
-            if resp.status_code >= 400:
-                # 偶发网络/服务错误，继续轮询；鉴权错误上面已抛出
-                logger.warning(f'查询图生视频任务失败（HTTP {resp.status_code}）：{self._ark_error(resp, "查询任务")}，继续轮询')
-                time.sleep(poll_interval)
-                continue
-
-            data = resp.json()
             status = (data.get('status') or '').lower()
             logger.debug(f'图生视频任务状态：{status}')
 
             if status == 'succeeded':
-                video_url = ((data.get('content') or {}).get('video_url')) \
+                video_url = ((data.get('content') or {}).get('video_url')
+                             if isinstance(data.get('content'), dict) else None) \
                     or (data.get('video_url')) \
-                    or ((data.get('data') or {}).get('video_url') if isinstance(data.get('data'), dict) else None)
+                    or ((data.get('data') or {}).get('video_url')
+                        if isinstance(data.get('data'), dict) else None)
                 if not video_url:
                     raise SeedanceError(f'图生视频任务成功但无 video_url：{str(data)[:500]}')
                 logger.info(f'图生视频任务完成：video_url={video_url}')

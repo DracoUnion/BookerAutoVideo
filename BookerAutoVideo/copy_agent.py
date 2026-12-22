@@ -17,6 +17,7 @@ from pydantic import parse_obj_as
 
 from .util import read_yaml_model, write_yaml_model, edgetts_cli
 from .openai import OpenAIClient
+from .seedance import create_client_from_args
 from .copy_pmt import (
     COPY_SCRIPT_PMT, render_prompt, ext_code_block, gen_objs_md5, json_dump_plan,
 )
@@ -92,6 +93,26 @@ class CopyAgent:
         return self.tt_client.call_tti_retry(
             prompt, self.tt_model, size=self.img_size, retry=self.img_retry,
         )
+
+    # ── C3：图生视频（Seedance；TTI 图作首帧）─────────────────
+
+    def _seedance(self):
+        """惰性创建 SeedanceClient（读 -sk/-sh/-sm 或 SEEDANCE_* 环境变量）。"""
+        if getattr(self, '_seedance_client', None) is None:
+            self._seedance_client = create_client_from_args(self.args)
+        return self._seedance_client
+
+    def gen_shot_video(self, motion_prompt: str, first_frame: str, dest: str,
+                       duration: int = 8, ratio: str = '9:16',
+                       resolution: str = '720p') -> str:
+        """以 first_frame（TTI 图）为首帧做图生视频，下载到 dest。失败抛 SeedanceError。"""
+        client = self._seedance()
+        task_id = client.create_video_task(
+            motion_prompt, duration=duration, ratio=ratio, resolution=resolution,
+            audio=False, first_frame=first_frame,
+        )
+        url = client.wait_video_task(task_id)
+        return client.download_video(url, dest)
 
     # ── C3：旁白 TTS（产出字节；不可用返回 None → 静音兜底）────
 

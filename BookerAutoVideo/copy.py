@@ -27,6 +27,7 @@ import cv2
 from .util import safe_mkdir, is_video, write_text, resize_img, gen_mono_color, split_sentence
 from .ffmpeg import (
     img_nsec_2video, cat, add_srt, merge_video_audio, audio_len,
+    repeat_video_nsec,
 )
 from .re import _probe, _detect_shots, _capture_frame, _run, _ffmpeg
 from .copy_agent import CopyAgent
@@ -204,10 +205,18 @@ class CopyOrchestrator:
 
     # ── C3：素材生成（图 / 音 / 字幕）──────────────────────────
 
+    @staticmethod
+    def _ttv_prompt(s: CopyShot) -> str:
+        """图生视频的运动提示词：画面描述 + 口播微动作 + 稳定机位。"""
+        base = s.visual or s.tti_prompt or s.caption or '画面保持'
+        return (f'{base}。人物自然口播微动作（眨眼、轻微头部与手势变化），'
+                f'机位固定、轻微手持呼吸感，光影与背景保持稳定。')
+
     def step_assets(self, shots: List[CopyShot]) -> None:
-        logger.info('[3] C3 素材生成（文生图 / TTS / 字幕）')
+        logger.info('[3] C3 素材生成（文生图 / 图生视频 / TTS / 字幕）')
         skip_tti = bool(getattr(self.args, 'no_tti', False))
         skip_tts = bool(getattr(self.args, 'no_tts', False))
+        use_ttv = bool(getattr(self.args, 'ttv', False)) and not skip_tti
         w, h = int(self.args.width), int(self.args.height)
         for s in shots:
             # 图：文生图（占位兜底）
@@ -224,6 +233,22 @@ class CopyOrchestrator:
                 else:
                     open(full_img, 'wb').write(gen_mono_color(w, h, [90, 90, 90]))
                     logger.info(f'  镜 {s.index} 未文生图（占位）→ img_{s.index:02d}.png')
+            # 视频：图生视频（可选，--ttv；TTI 图作首帧 → Seedance；失败兜底静帧）
+            if use_ttv:
+                full_vid = path.join(self.assets_dir, f'vid_{s.index:02d}.mp4')
+                if not self.args.force and path.isfile(full_vid) and path.getsize(full_vid):
+                    logger.info(f'  镜 {s.index} 复用图生视频 vid_{s.index:02d}.mp4')
+                elif path.isfile(full_img) and path.getsize(full_img):
+                    try:
+                        self.agent.gen_shot_video(
+                            self._ttv_prompt(s), full_img, full_vid,
+                            duration=int(getattr(self.args, 'ttv_duration', 8)),
+                            ratio=getattr(self.args, 'ttv_ratio', '9:16'),
+                        )
+                        logger.info(f'  镜 {s.index} 图生视频 → vid_{s.index:02d}.mp4')
+                    except Exception as e:
+                        logger.warning(f'  镜 {s.index} 图生视频失败（{e.__class__.__name__}: '
+                                       f'{str(e)[:120]}），兜底静帧')
             # 音：TTS（静音兜底）
             full_aud = path.join(self.assets_dir, f'aud_{s.index:02d}.mp3')
             if not self.args.force and path.isfile(full_aud) and path.getsize(full_aud):
@@ -272,6 +297,8 @@ class CopyOrchestrator:
                 else gen_mono_color(int(self.args.width), int(self.args.height), [90, 90, 90])
             aud_full = path.join(self.assets_dir, f'aud_{s.index:02d}.mp3')
             audio = open(aud_full, 'rb').read() if path.isfile(aud_full) and path.getsize(aud_full) else b''
+            vid_full = path.join(self.assets_dir, f'vid_{s.index:02d}.mp4')
+            video_src = vid_full if path.isfile(vid_full) and path.getsize(vid_full) else None
             L = s.duration or 2.0
             if audio:
                 try:
@@ -280,12 +307,17 @@ class CopyOrchestrator:
                     pass
             durations[s.index] = L
             frames.append({'subtitle': s.caption or s.narration, 'image': img,
-                           'audio': audio, 'len': L})
-        # 逐镜：缩放到画布 → 定帧视频 → 混音
+                           'audio': audio, 'len': L, 'video_src': video_src})
+        # 逐镜：图生视频（拉伸/循环到镜头时长）或图定帧 → 混音
         for fr in frames:
             dur = fr['len'] if fr['len'] > 0 else 1.5
-            img_resized = resize_img(fr['image'], self.args.width, self.args.height, 'wrap')
-            fr['video_noaud'] = img_nsec_2video(img_resized, dur, self.args.fps)
+            if fr['video_src']:
+                fr['video_noaud'] = repeat_video_nsec(
+                    open(fr['video_src'], 'rb').read(), dur)
+                logger.info(f'  视频 {path.basename(fr["video_src"])} 拉伸到 {dur:.1f}s')
+            else:
+                img_resized = resize_img(fr['image'], self.args.width, self.args.height, 'wrap')
+                fr['video_noaud'] = img_nsec_2video(img_resized, dur, self.args.fps)
             if not fr['audio']:
                 fr['audio'] = _blank_mp3(dur)
             fr['video'] = merge_video_audio(fr['video_noaud'], fr['audio'],
@@ -360,6 +392,14 @@ def reg_subparser(subparsers):
     # 素材 / 字幕
     parser.add_argument('--no-tti', action='store_true', help='不做文生图（全部占位图）')
     parser.add_argument('--no-tts', action='store_true', help='不做旁白配音（全静音）')
+    # 图生视频（TTV，可选；用文生图结果作首帧，-sk/-sh/-sm 或 SEEDANCE_* 环境变量配置）
+    parser.add_argument('--ttv', action='store_true',
+                        help='逐镜图生视频：以该镜文生图结果为首帧生成视频片段（默认关闭，用静帧）')
+    parser.add_argument('--ttv-duration', type=int, default=8,
+                        help='TTV 单镜生成片段时长秒数（默认 8；C4 会拉伸/循环到镜头时长）')
+    parser.add_argument('--ttv-ratio', default='9:16', help='TTV 片段画幅（默认 9:16 竖屏）')
+    parser.add_argument('--poll-timeout', type=int, default=600,
+                        help='Seedance 图生视频轮询超时秒（默认 600）')
     parser.add_argument('--subtitle-max-len', type=int, default=15, help='单条字幕最大字数（默认 15）')
     parser.add_argument('--no-subtitle', action='store_true', help='不烧录字幕')
     # 控制
