@@ -34,7 +34,7 @@ classifiers = [
 keywords = []
 dependencies = [
     "numpy",
-    "opencv-python",
+    "opencv-contrib-python",
     "scipy",
     "imgyaso",
     "librosa",
