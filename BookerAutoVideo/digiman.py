@@ -244,14 +244,17 @@ class DigimanOrchestrator:
         """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。"""
         client = create_client_from_args(self.args)
         raw = self._f(f'seg_{seg.index:03d}.mp4')
-        logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s, 首帧=肖像, 末帧=肖像')
+        first_frame = seg.first_frame or self.args.portrait
+        last_frame = seg.last_frame or self.args.portrait
+        logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s, '
+                    f'首帧={path.basename(first_frame)}, 末帧={path.basename(last_frame)}')
         try:
             task_id = client.create_video_task(
                 seg.prompt,
                 duration=duration, resolution=self.args.resolution,
                 ratio=self.args.ratio, audio=False, model=model,
-                first_frame=self.args.portrait,
-                last_frame=self.args.portrait)
+                first_frame=first_frame,
+                last_frame=last_frame)
             seg.task_id = task_id
             seg.status = 'running'
             video_url = client.wait_video_task(task_id)
@@ -275,6 +278,91 @@ class DigimanOrchestrator:
             seg.error = str(ex)
             logger.error(f'[4] 段 {seg.index} 失败：{ex}')
         return seg
+
+    # ── [3.8] 微姿态肖像 / 帧分配（--micro-pose） ─────────────────────
+
+    @staticmethod
+    def _img_wh(path_) -> Optional[tuple]:
+        """返回图片 (宽, 高)；读不出时返回 None。"""
+        try:
+            from PIL import Image
+            with Image.open(path_) as im:
+                return im.size
+        except Exception:
+            return None
+
+    def _micro_pose_size(self, ref_path: str) -> str:
+        """按参考图（原肖像）宽高挑一个文生图支持的、最贴近输入画幅的尺寸；读不出时退回方形。"""
+        wh = self._img_wh(ref_path)
+        if not wh:
+            return '1024x1024'
+        W, H = wh
+        target = W / H if H else 1.0
+        buckets = {
+            '1024x1024': 1.0,
+            '768x1344': 768 / 1344, '1344x768': 1344 / 768,
+            '1024x1536': 1024 / 1536, '1536x1024': 1536 / 1024,
+            '1024x1792': 1024 / 1792, '1792x1024': 1792 / 1024,
+            '1152x2048': 1152 / 2048, '2048x1152': 2048 / 1152,
+        }
+        best = min(buckets, key=lambda s: abs(buckets[s] - target))
+        logger.debug(f'[3.8] 参考图 {W}x{H}（画幅 {target:.3f}）→ I2I 尺寸 {best}')
+        return best
+
+    def _gen_micro_poses(self, count: int) -> List[str]:
+        """生成 count 张微姿态肖像（I2I，磁盘缓存），返回文件路径列表；单项失败用原肖像兜底。"""
+        portrait = self.args.portrait
+        speaker = self._speaker_desc()
+        poses = self.agent.gen_micro_pose_prompts(count, speaker)
+        size = self._micro_pose_size(portrait)
+        out: List[str] = []
+        for i in range(count):
+            f = self._f(f'micro_{i:03d}.png')
+            if not self.force and path.isfile(f) and path.getsize(f):
+                out.append(f)
+                continue
+            pmt = poses[i] if i < len(poses) else (poses[i % len(poses)] if poses else '')
+            data = self.agent.gen_micro_pose_image(pmt, portrait, size=size)
+            if data:
+                open(f, 'wb').write(data)
+                out.append(f)
+                logger.info(f'[3.8] 微姿态 {i} 生成 → {f}')
+            else:
+                logger.warning(f'[3.8] 微姿态 {i} 生成失败，该接缝用原肖像兜底')
+                out.append(portrait)
+        return out
+
+    def step_micro_poses(self, segments: List[SentenceSegment]) -> None:
+        """[3.8] 为各段分配首/末帧。
+
+        --micro-pose：生成「同一人不同微姿态」关键帧做共享接缝（段 i 末帧 = 段 i+1 首帧 = P_i，
+        首段首帧 / 末段末帧用原肖像）→ 接缝 P_i→P_i 完全连续且姿态各异；
+        否则（未开开关或未配置文生图模型）全部用原肖像做首末插值（Tier 1）。
+        """
+        portrait = self.args.portrait
+        n = len(segments)
+        mics: List[str] = []
+        if getattr(self.args, 'micro_pose', False) and n > 1:
+            if not self.agent.tti_model:
+                logger.warning('[3.8] 未配置文生图模型（-im/--tti-model），--micro-pose 退化为全部用原肖像作首末帧')
+            else:
+                mics = self._gen_micro_poses(n - 1)
+        if mics:
+            segments[0].first_frame = portrait
+            segments[0].last_frame = mics[0]
+            for i in range(1, n - 1):
+                segments[i].first_frame = mics[i - 1]
+                segments[i].last_frame = mics[i]
+            segments[n - 1].first_frame = mics[n - 2]
+            segments[n - 1].last_frame = portrait
+        else:
+            for s in segments:
+                s.first_frame = portrait
+                s.last_frame = portrait
+        self.state.segments = segments
+        self._save_state()
+        logger.info(f'[3.8] 帧分配完成：'
+                    + (f'{len(mics)} 张微姿态共享接缝' if mics else '全部用原肖像做首末插值'))
 
     def step_seedance_segments(self, segments: List[SentenceSegment]) -> List[SentenceSegment]:
         """[4] 并发为每句提交图生视频任务，轮询并下载片段。"""
@@ -437,6 +525,9 @@ class DigimanOrchestrator:
         else:
             segments = self.step_split_and_prompt(koubo)
 
+        # [3.8] 帧分配（--micro-pose 时用微姿态关键帧做共享接缝，否则全部肖像首末插值）
+        self.step_micro_poses(segments)
+
         # [4] 并发生成各段视频
         segments = self.step_seedance_segments(segments)
 
@@ -488,6 +579,9 @@ def reg_subparser(subparsers):
     parser.add_argument('--speaker-desc', default='', help='数字人形象描述（补充给视频提示词）')
     parser.add_argument('--poll-timeout', type=int, default=600, help='Seedance 轮询超时秒（默认 600）')
     parser.add_argument('--no-mux', action='store_true', help='跳过 ffmpeg 混音，直接输出 Seedance 原始视频')
+    parser.add_argument('--micro-pose', action='store_true',
+                        help='生成「同一人不同微姿态」肖像做共享接缝（段 i 末帧 = 段 i+1 首帧），'
+                             '比纯肖像首末插值更自然；需配置 -im/--tti-model，缺省时退化为原肖像首末插值')
     # 通用
     parser.add_argument('--dry-run', action='store_true', help='只到口播稿/音频/视频提示词，不生成视频')
     parser.add_argument('--force', action='store_true', help='忽略缓存强制重跑')

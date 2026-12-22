@@ -55,6 +55,8 @@ class SentenceSegment(BaseModel):
     video_url: Optional[str] = Field(default=None, description='片段视频 URL（成功时）')
     segment_path: Optional[str] = Field(default=None, description='片段本地文件路径')
     duration: int = Field(default=0, description='该片段目标生成时长（秒）')
+    first_frame: Optional[str] = Field(default=None, description='该段首帧图路径（原肖像或微姿态肖像）')
+    last_frame: Optional[str] = Field(default=None, description='该段末帧图路径（原肖像或微姿态肖像）')
     error: Optional[str] = Field(default=None, description='错误信息（失败时）')
 
 
