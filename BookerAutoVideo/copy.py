@@ -329,7 +329,8 @@ class CopyOrchestrator:
                 srt_full = path.join(self.out_dir, 'copy.srt')
                 open(srt_full, 'w', encoding='utf8').write(srt)
                 logger.info(f'[4] 字幕已烧录 → {srt_full}')
-                video = add_srt(video, srt, video_fmt=self.args.format)
+                video = add_srt(video, srt, video_fmt=self.args.format,
+                                font_size=self.args.subtitle_size)
             else:
                 logger.info('[4] 无字幕文本，跳过烧录')
         key = self._key()
@@ -401,6 +402,7 @@ def reg_subparser(subparsers):
     parser.add_argument('--poll-timeout', type=int, default=600,
                         help='Seedance 图生视频轮询超时秒（默认 600）')
     parser.add_argument('--subtitle-max-len', type=int, default=15, help='单条字幕最大字数（默认 15）')
+    parser.add_argument('--subtitle-size', type=int, default=36, help='字幕字号 FontSize（默认 36，比默认略小）')
     parser.add_argument('--no-subtitle', action='store_true', help='不烧录字幕')
     # 控制
     parser.add_argument('--force', action='store_true', help='忽略缓存强制重跑')

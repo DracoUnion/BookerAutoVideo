@@ -72,7 +72,7 @@ def cat(videos, fmt='mp4'):
     return res
 
 
-def add_srt(video, srt, fontname='黑体', video_fmt='mp4'):
+def add_srt(video, srt, fontname='黑体', video_fmt='mp4', font_size=None):
     tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
     _safe_mkdir(tmpdir)
     vfname = path.join(tmpdir, f'video.{video_fmt}')
@@ -80,9 +80,12 @@ def add_srt(video, srt, fontname='黑体', video_fmt='mp4'):
     sfname = path.join(tmpdir, f'subtitle.srt')
     open(sfname, 'w', encoding='utf8').write(srt)
     res_fname = path.join(tmpdir, f'merged.{video_fmt}')
+    style = f'FontName={fontname}'
+    if font_size is not None:
+        style += f',FontSize={font_size}'
     cmd = [
-        'ffmpeg', '-i', f'video.{video_fmt}', 
-        '-vf', f"subtitles=subtitle.srt:force_style='FontName={fontname}'", 
+        'ffmpeg', '-i', f'video.{video_fmt}',
+        '-vf', f"subtitles=subtitle.srt:force_style='{style}'",
         res_fname, '-y',
     ]
     '''
