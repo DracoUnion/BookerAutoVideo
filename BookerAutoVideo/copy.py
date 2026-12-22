@@ -250,8 +250,11 @@ class CopyOrchestrator:
             text = s.caption or s.narration
             parts = [p for p in split_sentence(text, self.args.subtitle_max_len) if p.strip()]
             total = sum(len(p) for p in parts) or 1
+            cur = off
             for p in parts:
-                subs.append({'text': p, 'start': off, 'len': len(p) / total * L})
+                seg = len(p) / total * L
+                subs.append({'text': p, 'start': cur, 'len': seg})
+                cur += seg
             off += L
         srts = []
         for i, x in enumerate(subs):
