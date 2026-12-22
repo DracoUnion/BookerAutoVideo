@@ -98,7 +98,6 @@ class DigimanOrchestrator:
         return gen_objs_md5(
             os.path.abspath(a.portrait), copy_text, a.extra_command,
             os.path.abspath(a.voice_sample) if a.voice_sample else '',
-            a.indextts, a.tts_ref_audio,
             a.resolution, a.ratio, str(a.duration), str(a.max_duration),
             str(getattr(a, 'seedance_model', '')),
         )
