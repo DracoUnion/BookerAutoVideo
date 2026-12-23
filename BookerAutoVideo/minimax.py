@@ -2,12 +2,13 @@
 
 封装 MiniMax-H3-Image 文生图 / 参考图生图（图生图，最多 3 张参考图）。
 
-API（规范见 https://metaso.cn/minimax-h3/api-docs）：
+API（规范见 https://metaso.cn/minimax-h3/api-docs；base_url 即 API 根，
+客户端直接在其后拼接各端点）：
 
-- 创建：POST {base}/api/minimax/v2/image_generation（异步任务）
+- 创建：POST {base}/image_generation（异步任务）
   提交文生图或参考图生图任务，响应返回 task_id（网关真实任务 ID，可落盘，
   跨进程可续查）。
-- 查询：GET {base}/api/minimax/v2/query/image_generation/{task_id}
+- 查询：GET {base}/query/image_generation/{task_id}
   轮询直到 task.status 终态（queued/running → succeeded/failed），成功后取
   task.content.url（带时效签名的下载链接，过期后重新查询即可刷新）。
 
@@ -30,7 +31,7 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = 'https://metaso.cn'
+DEFAULT_BASE_URL = 'https://metaso.cn/api/minimax/v2'
 DEFAULT_MODEL = 'MiniMax-H3-Image'
 DEFAULT_SIZE = '2560x1440'
 
@@ -145,8 +146,9 @@ class MinimaxClient:
         """
         Args:
             api_key: 网关 API Key（Bearer 鉴权）
-            base_url: 网关根 URL（默认 https://metaso.cn，客户端内部拼接
-                /api/minimax/v2/... 路径）
+            base_url: API 根（默认 https://metaso.cn/api/minimax/v2；客户端在其后
+                直接拼接 /image_generation、/query/image_generation/{id} 端点，
+                与 SeedanceClient「base 已含协议版本前缀」的约定一致）
             model: 生图模型名（MiniMax-H3-Image；网关要求该字段只能为此值）
             timeout: 轮询总超时（秒）
             poll_interval: 轮询间隔（秒）
@@ -224,7 +226,7 @@ class MinimaxClient:
 
         try:
             resp = self._http.post(
-                f'{self.base_url}/api/minimax/v2/image_generation',
+                f'{self.base_url}/image_generation',
                 json=payload,
                 timeout=self._request_timeout,
             )
@@ -247,7 +249,7 @@ class MinimaxClient:
         """
         timeout = timeout or self.timeout
         poll_interval = poll_interval or self.poll_interval
-        query_url = f'{self.base_url}/api/minimax/v2/query/image_generation/{task_id}'
+        query_url = f'{self.base_url}/query/image_generation/{task_id}'
         start = time.time()
         logger.info(f'开始轮询 Minimax 生图任务：task_id={task_id}, timeout={timeout}s, '
                     f'interval={poll_interval}s')
