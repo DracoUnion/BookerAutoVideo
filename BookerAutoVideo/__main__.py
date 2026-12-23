@@ -62,7 +62,7 @@ def main():
     parser.add_argument("-ih", "--tti-host", default=tti_url, help="TTI API 地址")
     parser.add_argument("-im", "--tti-model", default=tti_model, help="文生图模型名称")
     parser.add_argument("-ip", "--tti-type", default=tti_type,
-                        help="文生图/图生图后端：seedance（方舟 Seedream）或 openai（默认；默认取环境变量 TTI_API_TYPE）")
+                        help="文生图/图生图后端：seedance（方舟 Seedream）、minimax（MiniMax H3-Image）或 openai（默认；默认取环境变量 TTI_API_TYPE）")
     parser.add_argument('-sk', '--seedance-key', default=seed_key, help='Seedance API Key（默认环境变量 SEEDANCE_API_KEY）')
     parser.add_argument('-sh', '--seedance-host', default=seed_url, help='Seedance Base URL（默认环境变量 SEEDANCE_BASE_URL）')
     parser.add_argument('-sm', '--seedance-model', default=seed_model, help='图生视频模型名（默认环境变量 SEEDANCE_MODEL）')

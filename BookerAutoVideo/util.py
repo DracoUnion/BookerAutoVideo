@@ -505,6 +505,8 @@ def create_tti_client(args):
 
     - 'seedance'：SeedanceClient（方舟 Seedream）；调用方的 size(WxH) 经
       size_to_ratio_resolution 换算成 宽高比/档位 后再调 SeedanceClient。
+    - 'minimax'：MinimaxClient（MiniMax H3-Image，/api/minimax/v2 异步生图），
+      size(WxH) 直传；参考图 bytes/本地文件在客户端内转 data URI。
     - 其它（默认）：OpenAIClient（OpenAI 兼容 /images 接口），size 直传。
     返回的客户端都提供 call_tti_retry / call_iti_retry（size 版，与 OpenAIClient 同签名）。
     """
@@ -521,6 +523,12 @@ def create_tti_client(args):
         model = (getattr(args, 'seedance_model', None)
                  or getattr(args, 'tti_model', None) or 'seedance-2.0')
         return _SeedanceTTIAdapter(SeedanceClient(api_key=key, base_url=host, model=model))
+    if tti_type == 'minimax':
+        from .minimax import MinimaxClient, DEFAULT_BASE_URL
+        key = getattr(args, 'tti_key', None)
+        host = getattr(args, 'tti_host', None) or DEFAULT_BASE_URL
+        model = getattr(args, 'tti_model', None) or 'MiniMax-H3-Image'
+        return MinimaxClient(api_key=key, base_url=host, model=model)
     from .openai import OpenAIClient
     return OpenAIClient(api_key=getattr(args, 'tti_key', None),
                         base_url=getattr(args, 'tti_host', None))
