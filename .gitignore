@@ -118,3 +118,5 @@ Thumbs.db
 *.mp3
 *.avi
 *.wav
+
+output/
