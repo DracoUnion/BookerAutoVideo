@@ -5,6 +5,7 @@
   [2] 音频轨      传入声音样本则直接用；否则用 index-tts 按给定模型合成口播稿
   [3] 视频提示词  LLM 把整段口播稿组织成 Seedance 图生视频提示词（干跑到此）
   [3.5] 切句      把口播稿切成多个 50~100 字的句子，逐句生成视频提示词
+  [3.6] 逐句 TTS  按 --tts-model（edge-tts / index-tts）为每句生成音频，作该段音频参考
   [4] Seedance    并发为每句生成图生视频片段（肖像作参考图/首帧）并下载
   [4.5] 拼接      ffmpeg 按顺序把各分段片段拼接成完整视频
   [5] ffmpeg 混音  把音频轨叠加到拼接视频上，得到最终数字人视频
@@ -21,7 +22,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .util import (
     safe_mkdir, is_pic, is_audio, extname,
-    indextts_tts, read_text, write_text,
+    indextts_tts, edgetts_cli, load_indextts,
+    read_text, write_text,
     read_yaml_model, write_yaml_model,
 )
 from .ffmpeg import merge_video_audio, audio_len, cat
@@ -227,6 +229,54 @@ class DigimanOrchestrator:
         logger.info(f'[3.5] 分段提示词全部生成完毕，共 {len(segments)} 段')
         return segments
 
+    # ── [3.6] 逐句 TTS（edge-tts / index-tts，按 --tts-model） ─────────────
+
+    def step_gen_sentence_audio(self, segments: List[SentenceSegment]) -> List[SentenceSegment]:
+        """[3.6] 为每句口播生成 TTS 音频，作为该段 Seedance 的音频参考。
+
+        按 --tts-model：edgetts 走 edgetts_cli；indextts 先 load_indextts 再合成
+        （参考音频用 --indextts-ref-audio，缺省用内置 sample.mp3）。已生成且非
+        --force 则复用；某句失败则留空 audio_path（该段回退为无音频参考，不阻断）。
+        """
+        a = self.args
+        tts_model = getattr(a, 'tts_model', 'edgetts')
+        logger.info(f'[3.6] 逐句 TTS（--tts-model {tts_model}）')
+        itts_model = None
+        if tts_model == 'indextts':
+            itts_model = load_indextts(a.indextts) if getattr(a, 'indextts', '') else None
+            if not itts_model:
+                logger.warning('[3.6] index-tts 未配置模型目录（-it/--indextts），逐句 TTS 跳过')
+        fmt = 'mp3'
+        for seg in segments:
+            f = self._f(f'seg_{seg.index:03d}_audio.{fmt}')
+            if not self.force and path.isfile(f) and path.getsize(f):
+                seg.audio_path = f
+                logger.info(f'[3.6] 段 {seg.index} 复用 TTS 音频 {f}')
+                continue
+            try:
+                if tts_model == 'indextts' and itts_model:
+                    audio = indextts_tts(
+                        itts_model, seg.sentence,
+                        ref_audio=getattr(a, 'indextts_ref_audio', ''),
+                        fmt=fmt)
+                else:
+                    audio = edgetts_cli(
+                        seg.sentence,
+                        getattr(a, 'edgetts_voice', 'zh-CN-XiaoyiNeural'),
+                        getattr(a, 'edgetts_rate', '+10%'),
+                        getattr(a, 'edgetts_volume', '+0%'))
+                if audio:
+                    open(f, 'wb').write(audio)
+                    seg.audio_path = f
+                    logger.info(f'[3.6] 段 {seg.index} TTS 完成 → {f} ({len(audio)} bytes)')
+                else:
+                    logger.warning(f'[3.6] 段 {seg.index} TTS 失败，该段无音频参考')
+            except Exception as ex:
+                logger.warning(f'[3.6] 段 {seg.index} TTS 异常：{ex}，该段无音频参考')
+        self.state.segments = segments
+        self._save_state()
+        return segments
+
     # ── [4] Seedance 并发图生视频 ─────────────────────────────────
 
     def _resolve_duration_per_seg(self, n_seg: int) -> int:
@@ -254,7 +304,8 @@ class DigimanOrchestrator:
                 duration=duration, resolution=self.args.resolution,
                 ratio=self.args.ratio, audio=False, model=model,
                 first_frame=first_frame,
-                last_frame=last_frame)
+                last_frame=last_frame,
+                audio_ref=seg.audio_path)
             seg.task_id = task_id
             seg.status = 'running'
             video_url = client.wait_video_task(task_id)
@@ -524,6 +575,9 @@ class DigimanOrchestrator:
             logger.info(f'[3.5] cache hit，复用已有 {len(segments)} 个分段提示词')
         else:
             segments = self.step_split_and_prompt(koubo)
+
+        # [3.6] 逐句 TTS（按 --tts-model 走 edge-tts / index-tts），生成每句音频作该段音频参考
+        segments = self.step_gen_sentence_audio(segments)
 
         # [3.8] 帧分配（--micro-pose 时用微姿态关键帧做共享接缝，否则全部肖像首末插值）
         self.step_micro_poses(segments)

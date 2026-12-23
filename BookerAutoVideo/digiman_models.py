@@ -57,6 +57,7 @@ class SentenceSegment(BaseModel):
     duration: int = Field(default=0, description='该片段目标生成时长（秒）')
     first_frame: Optional[str] = Field(default=None, description='该段首帧图路径（原肖像或微姿态肖像）')
     last_frame: Optional[str] = Field(default=None, description='该段末帧图路径（原肖像或微姿态肖像）')
+    audio_path: Optional[str] = Field(default=None, description='该句 TTS 生成音频路径（edge-tts / index-tts），作该段音频参考')
     error: Optional[str] = Field(default=None, description='错误信息（失败时）')
 
 

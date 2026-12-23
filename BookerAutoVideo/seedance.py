@@ -111,6 +111,25 @@ def _to_image_ref(path_or_url: str) -> str:
     return s
 
 
+def _to_audio_ref(path_or_url: str) -> str:
+    """把音频入参规范为方舟可接受的引用：URL / asset:// / data URI。
+
+    公网 URL、asset:// 或 data: 开头原样返回；本地存在的音频文件读入并
+    base64 编码为 data URI（mime 小写，符合方舟要求）。
+    """
+    s = (path_or_url or '').strip()
+    if s.startswith(('http://', 'https://', 'data:', 'asset://')):
+        return s
+    p = Path(s)
+    if p.exists() and p.is_file():
+        mime = (mimetypes.guess_type(str(p))[0] or 'audio/mp3').lower()
+        b64 = base64.b64encode(p.read_bytes()).decode('ascii')
+        logger.info(f'本地音频转 data URI：{p.name} -> {mime} ({len(b64)} 字符 base64)')
+        return f'data:{mime};base64,{b64}'
+    # 兜底：当作（远端）URL 原样返回，由服务端校验
+    return s
+
+
 class SeedanceClient:
     """Seedance API 客户端（requests 同步封装）。"""
 
@@ -267,6 +286,38 @@ class SeedanceClient:
         """下载生成的图片文件（已存在且非空则跳过）。"""
         return self._download_file(url, dest_path, what='图片', max_retries=1)
 
+    def call_tti(self, text: str, model_name: Optional[str] = None,
+                 ratio: str = '16:9', resolution: str = '1080p') -> bytes:
+        """文生图（同步）一次：提交 → 取图片 URL → 下载为 bytes。失败抛 SeedanceError。
+
+        参数命名与 openai.py 的 call_tti 保持一致（首参为提示词、次参为模型名）；
+        Seedance 无独立 WxH size，尺寸由 ratio + resolution 档位推出。
+        """
+        task_id = self.create_image_task(text, ratio=ratio, resolution=resolution, model=model_name)
+        url = self.wait_image_task(task_id)
+        resp = self._http.get(url, timeout=self._request_timeout, allow_redirects=True)
+        resp.raise_for_status()
+        return resp.content
+
+    def call_tti_retry(self, text: str, model_name: Optional[str] = None,
+                       ratio: str = '16:9', resolution: str = '1080p',
+                       retry: int = 10, nothrow: bool = True) -> Optional[bytes]:
+        """文生图带重试：成功返回 bytes；失败按 nothrow 决定返回 None 或抛出。
+
+        语义同 openai.py 的 call_tti_retry：retry 次内任一成功即返回；
+        全失败且 nothrow 时返回 None，否则抛出最后一次异常。
+        """
+        for i in range(retry):
+            try:
+                return self.call_tti(text, model_name, ratio, resolution)
+            except KeyboardInterrupt:
+                raise
+            except Exception as ex:
+                logger.debug(f'Seedance 文生图重试 {i + 1}/{retry}: {ex}')
+                if i == retry - 1 and not nothrow:
+                    raise
+        return None
+
     # ── 图生视频（S7）：方舟 contents/generations/tasks 异步任务 ──────────
 
     def create_video_task(
@@ -280,6 +331,7 @@ class SeedanceClient:
         model: Optional[str] = None,
         first_frame: Optional[str] = None,
         last_frame: Optional[str] = None,
+        audio_ref: Optional[str] = None,
         ref_images: Optional[List[str]] = None,
         max_ref_images: int = 9,
     ) -> str:
@@ -296,6 +348,9 @@ class SeedanceClient:
             ref_images: 参考图列表（URL / 本地路径 / data URI），每项 role=reference_image。
                 通常传入所有重绘关键帧。数量超过 max_ref_images（默认 9，Seedance 2.0
                 参考图上限）时截断并告警。
+            audio_ref: 可选音频参考（URL / 本地路径 / data URI），role=reference_audio。
+                传入后驱动数字人按该音频口型/发声，同时置 generate_audio=True。
+                本地文件路径在此自动转 data URI（音频 mime），隔离在各模块外。
         本地文件路径在此自动转 data URI，隔离在各模块外。
         """
         model_id = _resolve_model(model, self.model)
@@ -312,6 +367,12 @@ class SeedanceClient:
                 'type': 'image_url',
                 'image_url': {'url': _to_image_ref(last_frame)},
                 'role': 'last_frame',
+            })
+        if audio_ref:
+            content.append({
+                'type': 'audio_url',
+                'audio_url': {'url': _to_audio_ref(audio_ref)},
+                'role': 'reference_audio',
             })
 
         refs = list(ref_images or [])
@@ -331,12 +392,12 @@ class SeedanceClient:
             'ratio': ratio,
             'duration': duration,
             'resolution': resolution,
-            'generate_audio': audio,
+            'generate_audio': bool(audio_ref) or audio,
             'watermark': False,
         }
 
         logger.info(f'创建 Seedance 图生视频任务：model={model_id}, duration={duration}s, '
-                    f'ratio={ratio}, 参考图 {len(refs)} 张, '
+                    f'ratio={ratio}, 参考图 {len(refs)} 张, 音频参考 {"是" if audio_ref else "否"}, '
                     f'首帧 {"是" if first_frame else "否"}, 末帧 {"是" if last_frame else "否"}')
         logger.debug(f'提示词：{prompt[:200]}...')
 
