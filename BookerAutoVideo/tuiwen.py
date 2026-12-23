@@ -315,8 +315,8 @@ def reg_subparser(subparsers):
     parser.add_argument('--extra', default='（无）', help='S1 场景文案的额外改写要求')
     # S2 配音
     # 图像 / 画布
-    parser.add_argument('--size', default='1024x1792',
-                        help='文生图 / 图生图尺寸（默认 1024x1792 竖屏）')
+    parser.add_argument('--size', default='1792x1024',
+                        help='文生图 / 图生图尺寸（默认 1792x1024 横屏 16:9）')
     parser.add_argument('--img-retry', type=int, default=3,
                         help='文生图 / 图生图的重试次数（默认 3，独立于 LLM 的 -r）')
     parser.add_argument('-W', '--width', type=int, default=720, help='成片画布宽度（像素，默认 720）')

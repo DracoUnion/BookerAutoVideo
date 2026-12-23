@@ -31,7 +31,7 @@ class TwCharacter(BaseModel):
     outfit: str = Field(default='', description='固定服装')
     signature: str = Field(default='', description='标志物，如痣、戒指、伤疤、配饰')
     style_note: str = Field(default='', description='整体画风')
-    prompt: str = Field(default='', description='全身立绘文生图提示词（含视觉设定、全身、纯色背景、现代都市写实插画风）')
+    prompt: str = Field(default='', description='全身立绘文生图提示词（含视觉设定、全身、纯色背景、彩色漫画风格）')
     negative_prompt: str = Field(default=NEG_PROMPT, description='立绘负面提示词')
 
 

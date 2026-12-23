@@ -31,7 +31,7 @@ class TuiwenAgent:
         self.args = args
         self.model = getattr(args, 'model', None)
         self.tt_model = getattr(args, 'tti_model', '') or ''
-        self.img_size = getattr(args, 'size', '1024x1792')
+        self.img_size = getattr(args, 'size', '1792x1024')
         # 图像生成用较小的独立重试次数（LLM 的 -r 默认 1M，图像端点 404 等永久性错误不宜反复重试）
         self.img_retry = getattr(args, 'img_retry', 3)
         self.pj_dir = path.abspath(getattr(args, 'out', '.'))
