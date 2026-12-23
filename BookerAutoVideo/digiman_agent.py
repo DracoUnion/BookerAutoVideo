@@ -11,7 +11,7 @@ from typing import List, Optional
 import json_repair
 from pydantic import parse_obj_as
 
-from .util import read_yaml_model, write_yaml_model
+from .util import read_yaml_model, write_yaml_model, create_tti_client
 from .openai import OpenAIClient
 from .digiman_pmt import (
     KOUBO_PMT, DIGIMAN_VIDEO_PMT, SENTENCE_VIDEO_PMT, MICRO_POSE_PMT,
@@ -39,10 +39,7 @@ class DigimanAgent:
         # 图生图（微姿态肖像 --micro-pose）：复用全局 -ik/-ih/-im（tti_*）
         self.tti_model = getattr(args, 'tti_model', '') or ''
         self.img_retry = int(getattr(args, 'img_retry', 3) or 3)
-        self.tti_client = OpenAIClient(
-            api_key=getattr(args, 'tti_key', None),
-            base_url=getattr(args, 'tti_host', None),
-        )
+        self.tti_client = create_tti_client(args)
         self.pj_dir = path.abspath(getattr(args, 'out', '.'))
         self.asset_dir = path.join(self.pj_dir, 'asset')
         os.makedirs(self.asset_dir, exist_ok=True)

@@ -19,12 +19,13 @@
 在此模块内自动转为 data URI，避免其它模块散落 base64 处理。
 """
 import os
+import re
 import time
 import base64
 import mimetypes
 import logging
 import uuid
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from pathlib import Path
 
 import requests
@@ -51,15 +52,20 @@ _MODEL_ALIASES = {
 # （4.5 / 5.0-lite 最低 2K 档）；4K 档对应更高像素。默认（480p/720p/1080p/2k）
 # 落到 2K 档以保证对常用 Seedream 模型均合法；4k 落到 4K 档。
 _IMAGE_SIZE_TABLE = {
+    '1080p': {
+        '1:1': '1024x1024', '16:9': '1376x768', '9:16': '768x1376',
+        '4:3': '1184x896', '3:4': '896x1184', '3:2': '1248x832',
+        '2:3': '832x1248', '21:9': '1568x672', '3:1': '1728x576', '1:3': '576x1728',
+    },
     '2k': {
-        '16:9': '2560x1440', '9:16': '1440x2560', '1:1': '2048x2048',
-        '4:3': '2304x1728', '3:4': '1728x2304', '3:2': '2496x1664',
-        '2:3': '1664x2496', '21:9': '3136x1344',
+        '1:1': '2048x2048', '16:9': '2720x1536', '9:16': '1536x2720',
+        '4:3': '2368x1760', '3:4': '1760x2368', '3:2': '2496x1664',
+        '2:3': '1664x2496', '21:9': '3136x1344', '3:1': '3552x1184', '1:3': '1184x3552',
     },
     '4k': {
-        '16:9': '3840x2160', '9:16': '2160x3840', '1:1': '4096x4096',
-        '4:3': '4704x3520', '3:4': '3520x4704', '3:2': '4992x3328',
-        '2:3': '3328x4992', '21:9': '6240x2656',
+        '1:1': '4096x4096', '16:9': '5472x3072', '9:16': '3072x5472',
+        '4:3': '4736x3552', '3:4': '3552x4736', '3:2': '4992x3328',
+        '2:3': '3328x4992', '21:9': '6272x2688', '3:1': '7104x2368', '1:3': '2368x7104',
     },
 }
 
@@ -85,11 +91,62 @@ def _resolve_model(name: Optional[str], default: str) -> str:
     return _MODEL_ALIASES.get(name, name)
 
 
-def _image_size(ratio: str, resolution: str) -> str:
+def _norm_tier(resolution: str) -> str:
+    """分辨率档位归一：'4k'→4k；'1080p'→1080p；其余（480p/720p/2k/空）→2k。"""
+    r = (resolution or '').lower()
+    if r in ('4k', '4k-ultra'):
+        return '4k'
+    if r == '1080p':
+        return '1080p'
+    return '2k'
+
+
+def _image_size(ratio: str, resolution: str = '1080p') -> str:
     """由画幅与分辨率档位推出图像像素尺寸（宽x高），保证对 Seedream 合法。"""
-    tier = '4k' if (resolution or '').lower() in ('4k',) else '2k'
+    tier = _norm_tier(resolution)
     table = _IMAGE_SIZE_TABLE[tier]
     return table.get(ratio, table['16:9'])
+
+
+def _ratio_res_to_size(ratio: str, resolution: str = '1080p') -> str:
+    """(宽高比, 分辨率档位) → 'WxH'。未知宽高比/档位时回退到 16:9 该档。"""
+    return _image_size(ratio, resolution)
+
+
+_RATIO_ORDER = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '3:1', '1:3']
+
+
+def _ratio_aspect(ratio: str) -> float:
+    a, b = ratio.split(':')
+    return float(a) / float(b)
+
+
+def _size_parts(size) -> Optional[Tuple[int, int]]:
+    m = re.match(r'\s*(\d+)\s*[x×]\s*(\d+)', str(size or '').lower())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _size_to_ratio_res(size, default_res: str = '2k') -> Tuple[str, str]:
+    """把 'WxH' 像素串转成 (宽高比, 分辨率档位)。
+
+    宽高比按 aspect 就近匹配；档位在同宽高比下按像素量就近匹配。
+    解析失败时回退 ('16:9', norm(default_res))。
+    """
+    wh = _size_parts(size)
+    if not wh:
+        return '16:9', _norm_tier(default_res)
+    W, H = wh
+    target_aspect = W / H if H else 1.0
+    target_px = W * H
+    ratio = min(_RATIO_ORDER, key=lambda r: abs(_ratio_aspect(r) - target_aspect))
+    tier = _norm_tier(default_res)
+    best_d = None
+    for t in _IMAGE_SIZE_TABLE:
+        cw, ch = _size_parts(_IMAGE_SIZE_TABLE[t][ratio])
+        d = abs(cw * ch - target_px)
+        if best_d is None or d < best_d:
+            tier, best_d = t, d
+    return ratio, tier
 
 
 def _to_image_ref(path_or_url: str) -> str:

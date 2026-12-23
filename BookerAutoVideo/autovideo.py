@@ -93,10 +93,7 @@ def tti(text, args):
             ques, args.model, args,
             ext_cont_block,
         )
-        tti_client = OpenAIClient(
-            api_key=args.tti_key,
-            base_url=args.tti_host,
-        )
+        tti_client = create_tti_client(args)
     img = tti_client.call_tti_retry(
         text=query,
         model_name=args.tti_model,

@@ -15,7 +15,7 @@ from typing import List, Optional
 
 from pydantic import parse_obj_as
 
-from .util import read_yaml_model, write_yaml_model
+from .util import read_yaml_model, write_yaml_model, create_tti_client
 from .openai import OpenAIClient
 from .tuiwen_pmt import (
     TW_SCENE_PMT, TW_CHAR_PMT, TW_SCENEIMG_PMT,
@@ -38,10 +38,7 @@ class TuiwenAgent:
         self.asset_dir = path.join(self.pj_dir, 'asset')
         os.makedirs(self.asset_dir, exist_ok=True)
         self.oa = OpenAIClient.from_args(args)
-        self.tt_client = OpenAIClient(
-            api_key=getattr(args, 'tti_key', None),
-            base_url=getattr(args, 'tti_host', None),
-        )
+        self.tt_client = create_tti_client(args)
 
     def _cache(self, prefix: str, key: str, ext: str = '.yaml') -> str:
         return path.join(self.asset_dir, f'{prefix}_{key}{ext}')

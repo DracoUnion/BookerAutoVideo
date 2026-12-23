@@ -15,7 +15,7 @@ from typing import List, Optional
 
 from pydantic import parse_obj_as
 
-from .util import read_yaml_model, write_yaml_model, edgetts_cli
+from .util import read_yaml_model, write_yaml_model, edgetts_cli, create_tti_client
 from .openai import OpenAIClient
 from .seedance import create_client_from_args
 from .copy_pmt import (
@@ -39,10 +39,7 @@ class CopyAgent:
         self.cache_dir = path.join(out_dir, 'cache')
         os.makedirs(self.cache_dir, exist_ok=True)
         self.oa = OpenAIClient.from_args(args)
-        self.tt_client = OpenAIClient(
-            api_key=getattr(args, 'tti_key', None),
-            base_url=getattr(args, 'tti_host', None),
-        )
+        self.tt_client = create_tti_client(args)
         # 限制 LLM 重试次数（ask_chatgpt_retry / call_vlm_retry 都读 args.retry）
         self._retry = min(int(getattr(args, 'retry', 5) or 5), 5)
         self._bargs = argparse.Namespace(**{**vars(args), 'retry': self._retry})

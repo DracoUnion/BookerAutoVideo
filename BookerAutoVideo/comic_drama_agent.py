@@ -10,7 +10,7 @@ from typing import List, Optional
 import json_repair
 from pydantic import parse_obj_as
 
-from .util import write_yaml_model, read_yaml_model
+from .util import write_yaml_model, read_yaml_model, create_tti_client
 from .openai import OpenAIClient
 from .comic_drama_pmt import (
     CD_BREAK_PMT, CD_BREAK_FIX_PMT, CD_IMAGE_FIX_PMT,
@@ -33,10 +33,7 @@ class ComicDramaAgent:
         self.asset_dir = path.join(self.pj_dir, 'asset')
         os.makedirs(self.asset_dir, exist_ok=True)
         self.oa = OpenAIClient.from_args(args)
-        self.tti_client = OpenAIClient(
-            api_key=self.args.tti_key,
-            base_url=self.args.tti_host,
-        )
+        self.tti_client = create_tti_client(args)
 
     def _cache(self, prefix: str, key: str, ext: str = '.yaml') -> str:
         return path.join(self.asset_dir, f'{prefix}_{key}{ext}')
