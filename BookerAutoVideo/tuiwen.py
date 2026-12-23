@@ -319,8 +319,8 @@ def reg_subparser(subparsers):
                         help='文生图 / 图生图尺寸（默认 1792x1024 横屏 16:9）')
     parser.add_argument('--img-retry', type=int, default=3,
                         help='文生图 / 图生图的重试次数（默认 3，独立于 LLM 的 -r）')
-    parser.add_argument('-W', '--width', type=int, default=720, help='成片画布宽度（像素，默认 720）')
-    parser.add_argument('--height', type=int, default=1280, help='成片画布高度（像素，默认 1280）')
+    parser.add_argument('-W', '--width', type=int, default=1280, help='成片画布宽度（像素，默认 1280）')
+    parser.add_argument('--height', type=int, default=720, help='成片画布高度（像素，默认 720）')
     parser.add_argument('--fps', type=int, default=30, help='成片帧率（默认 30）')
     # S5 字幕
     parser.add_argument('--subtitle-max-len', type=int, default=15, help='单条字幕最大字数（默认 15）')
