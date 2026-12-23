@@ -223,11 +223,14 @@ class SeedanceClient:
         ratio: str = '16:9',
         resolution: str = '1080p',
         model: Optional[str] = None,
+        ref_images: Optional[List[str]] = None,
     ) -> str:
         """创建文生图任务（同步生成，返回本地任务句柄 id）。
 
         方舟图像接口为同步接口，本方法立即完成生成并把图片 URL 缓存起来；
         返回的 task_id 为本地句柄（uuid），供 wait_image_task 取回结果。
+        ref_images 非空时为参考图生图（图生图）：本地/URL/data URI 经 _to_image_ref
+        规范化后放入方舟 image 字段（Seedream 参考图/图像编辑的原生入参）。
         """
         model_id = _resolve_model(model, self.model)
         size = _image_size(ratio, resolution)
@@ -238,8 +241,13 @@ class SeedanceClient:
             'response_format': 'url',
             'watermark': False,
         }
+        refs = [_to_image_ref(r) for r in (ref_images or []) if (r or '').strip()]
+        if refs:
+            payload['image'] = refs
 
-        logger.info(f'创建 Seedance 文生图任务：model={model_id}, size={size} (ratio={ratio}, resolution={resolution})')
+        logger.info(f'创建 Seedance 文生图任务：model={model_id}, size={size} '
+                    f'(ratio={ratio}, resolution={resolution})'
+                    + (f', 参考图 {len(refs)} 张' if refs else ''))
         logger.debug(f'提示词：{prompt[:200]}...')
 
         try:
@@ -314,6 +322,42 @@ class SeedanceClient:
                 raise
             except Exception as ex:
                 logger.debug(f'Seedance 文生图重试 {i + 1}/{retry}: {ex}')
+                if i == retry - 1 and not nothrow:
+                    raise
+        return None
+
+    def call_iti(self, text: str, model_name: Optional[str] = None,
+                 ref_imgs: Optional[List[str]] = None,
+                 ratio: str = '16:9', resolution: str = '1080p') -> bytes:
+        """参考图生图（图生图，同步）一次：以 ref_imgs 为参考图 + 提示词 → 出图 bytes。失败抛 SeedanceError。
+
+        参考图（本地路径 / URL / data URI）经 _to_image_ref 规范化后走方舟
+        images/generations 的 image 字段（Seedream 参考图/图像编辑入参）；
+        ref_imgs 为空则退化为纯文生图。参数命名与 openai.py 的 call_iti 对齐。
+        """
+        refs = [r for r in (ref_imgs or []) if (r or '').strip()]
+        task_id = self.create_image_task(text, ratio=ratio, resolution=resolution,
+                                         model=model_name, ref_images=refs or None)
+        url = self.wait_image_task(task_id)
+        resp = self._http.get(url, timeout=self._request_timeout, allow_redirects=True)
+        resp.raise_for_status()
+        return resp.content
+
+    def call_iti_retry(self, text: str, model_name: Optional[str] = None,
+                       ref_imgs: Optional[List[str]] = None,
+                       ratio: str = '16:9', resolution: str = '1080p',
+                       retry: int = 10, nothrow: bool = True) -> Optional[bytes]:
+        """参考图生图带重试：成功返回 bytes；失败按 nothrow 决定返回 None 或抛出。
+
+        语义同 openai.py 的 call_iti_retry（首参提示词、次参模型名、ref_imgs 参考图列表）。
+        """
+        for i in range(retry):
+            try:
+                return self.call_iti(text, model_name, ref_imgs, ratio, resolution)
+            except KeyboardInterrupt:
+                raise
+            except Exception as ex:
+                logger.debug(f'Seedance 参考图生图重试 {i + 1}/{retry}: {ex}')
                 if i == retry - 1 and not nothrow:
                     raise
         return None
