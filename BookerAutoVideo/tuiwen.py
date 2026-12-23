@@ -17,7 +17,7 @@ import logging
 from os import path
 from typing import List, Dict, Optional
 
-from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, indextts_tts
+from .util import safe_mkdir, read_text, resize_img, gen_mono_color, split_sentence, indextts_tts, edgetts_cli, load_indextts
 from .ffmpeg import (
     img_nsec_2video, cat, add_srt,
     merge_video_audio, audio_len, gen_blank_audio,
@@ -66,7 +66,7 @@ class TuiwenOrchestrator:
 
     def _input_key(self, novel: str) -> str:
         a = self.args
-        return gen_objs_md5(novel, a.extra, a.size, a.width, a.height, a.tts_model_dir)
+        return gen_objs_md5(novel, a.extra, a.size, a.width, a.height, a.tts_model)
 
     # ── S1：场景文案 ─────────────────────────────────────────
 
@@ -86,7 +86,8 @@ class TuiwenOrchestrator:
     # ── S2：index-tts 配音 ─────────────────────────────────────
 
     def step_tts(self, scenes: List[TwScene]) -> Dict[int, float]:
-        logger.info(f'[2] S2 index-tts 配音（模型 {self.args.tts_model_dir}）')
+        logger.info(f'[2] S2 配音（模型 {self.args.tts_model}）')
+        itts_model = load_indextts(self.args.indextts) if self.args.tts_model == 'indextts' else None
         durations: Dict[int, float] = {}
         for sc in scenes:
             sid = sc.scene_id
@@ -95,13 +96,21 @@ class TuiwenOrchestrator:
                 audio = open(f, 'rb').read()
                 logger.info(f'  场景 {sid} 复用音频 {f}')
             else:
-                audio = indextts_tts(
-                    sc.narration,
-                    model_dir=self.args.tts_model_dir,
-                    ref_audio=self.args.tts_ref_audio,
-                    fmt='mp3')
+                if self.args.tts_model == 'indextts':
+                    audio = indextts_tts(
+                        itts_model,
+                        sc.narration,
+                        ref_audio=self.args.indextts_ref_audio,
+                        fmt='mp3')
+                else:
+                    audio = edgetts_cli(
+                        sc.narration,
+                        self.args.edgetts_voice,
+                        self.args.edgetts_rate,
+                        self.args.edgetts_volume,
+                    )
                 if not audio:
-                    logger.warning(f'  场景 {sid} index-tts 合成失败，用静音兜底')
+                    logger.warning(f'  场景 {sid} 配音失败，用静音兜底')
                     audio = gen_blank_audio(1.5, fmt='mp3')
                 open(f, 'wb').write(audio)
                 logger.info(f'  场景 {sid} 配音完成 → {f}')
