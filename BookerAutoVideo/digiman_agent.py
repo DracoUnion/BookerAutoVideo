@@ -133,4 +133,4 @@ class DigimanAgent:
             return None
         ref_bytes = open(ref_path, 'rb').read()
         return self.tti_client.call_iti_retry(
-            prompt, self.tti_model, [ref_bytes], size=size, retry=self.img_retry)
+            prompt, self.tti_model, [ref_bytes], size=size, retry=self.args.retry)

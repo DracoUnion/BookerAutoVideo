@@ -86,7 +86,7 @@ class TuiwenAgent:
             return None
         return self.tt_client.call_tti_retry(
             char.prompt, self.tt_model,
-            size=self.img_size, retry=self.img_retry,
+            size=self.img_size, retry=self.args.retry,
         )
 
     # ── S4：场景图提示词 + 图生图 ─────────────────────────────
@@ -117,11 +117,11 @@ class TuiwenAgent:
         if ref_imgs:
             d = self.tt_client.call_iti_retry(
                 prompt, self.tt_model, ref_imgs,
-                size=self.img_size, retry=self.img_retry,
+                size=self.img_size, retry=self.args.retry,
             )
             if d:
                 return d
         # 无参考图，或 ITI 不可用（如端点无 /images/edits）时，兜底为纯文生图
         return self.tt_client.call_tti_retry(
-            prompt, self.tt_model, size=self.img_size, retry=self.img_retry,
+            prompt, self.tt_model, size=self.img_size, retry=self.args.retry,
         )

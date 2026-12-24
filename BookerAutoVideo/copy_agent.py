@@ -82,12 +82,12 @@ class CopyAgent:
             return None
         if ref_imgs:
             data = self.tt_client.call_iti_retry(
-                prompt, self.tt_model, ref_imgs, size=self.img_size, retry=self.img_retry,
+                prompt, self.tt_model, ref_imgs, size=self.img_size, retry=self.args.retry,
             )
             if data:
                 return data
         return self.tt_client.call_tti_retry(
-            prompt, self.tt_model, size=self.img_size, retry=self.img_retry,
+            prompt, self.tt_model, size=self.img_size, retry=self.args.retry,
         )
 
     # ── C3：图生视频（-vp/--ttv-type：minimax → MinimaxClient / 否则 SeedanceClient；TTI 图作首帧） ──
@@ -110,7 +110,7 @@ class CopyAgent:
         return self._ttv().call_ttv_retry(
             motion_prompt, None, duration=duration, ratio=ratio, resolution=resolution,
             audio=False, first_frame=first_frame, dest_path=dest,
-            retry=3, nothrow=False)
+            retry=self.args.retry, nothrow=False)
 
     # ── C3：旁白 TTS（产出字节；不可用返回 None → 静音兜底）────
 
