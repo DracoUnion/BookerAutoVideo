@@ -627,7 +627,7 @@ def reg_subparser(subparsers):
     parser.add_argument('--max-duration', type=int, default=12,
                         help='自动时长上限（秒，默认 12）')
     parser.add_argument('--resolution', default='1080p',
-                        choices=['480p', '720p', '1080p'], help='生成分辨率（默认 1080p）')
+                        choices=['480p', '720p', '768p', '1080p'], help='生成分辨率（默认 768p）')
     parser.add_argument('--ratio', default='9:16',
                         choices=['16:9', '9:16', '1:1', '4:3', '3:4'], help='画幅（默认 9:16）')
     parser.add_argument('--speaker-desc', default='', help='数字人形象描述（补充给视频提示词）')
