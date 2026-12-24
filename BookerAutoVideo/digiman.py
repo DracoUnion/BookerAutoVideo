@@ -27,7 +27,7 @@ from .util import (
     read_yaml_model, write_yaml_model,
     create_ttv_client,
 )
-from .ffmpeg import audio_len, cat, cut_audio, merge_video_audio, ext_video_audio
+from .ffmpeg import audio_len, cat, cut_audio, merge_video_audio, ext_video_mp3
 from .digiman_agent import DigimanAgent
 from .digiman_models import (
     KouboResult, VideoPromptResult, AudioInfo,
@@ -143,7 +143,7 @@ class DigimanOrchestrator:
             raise SystemExit(EXIT_ERROR)
         if not is_audio(vs):
             logger.warning(f'声音样本扩展名为视频（{extname(vs)}），转换为音频')
-            data = ext_video_audio(
+            data = ext_video_mp3(
                 data, extname(vs), 'mp3'
             )
             fmt = 'mp3'
