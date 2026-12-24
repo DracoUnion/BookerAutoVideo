@@ -143,9 +143,7 @@ class DigimanOrchestrator:
             raise SystemExit(EXIT_ERROR)
         if not is_audio(vs):
             logger.warning(f'声音样本扩展名为视频（{extname(vs)}），转换为音频')
-            data = ext_video_mp3(
-                data, extname(vs), 'mp3'
-            )
+            data = ext_video_mp3(data, extname(vs))
             fmt = 'mp3'
         else:
             fmt = extname(vs)
