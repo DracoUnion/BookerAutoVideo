@@ -27,7 +27,7 @@ from .util import (
     read_yaml_model, write_yaml_model,
     create_ttv_client,
 )
-from .ffmpeg import merge_video_audio, audio_len, cat
+from .ffmpeg import merge_video_audio, audio_len, cat, cut_audio
 from .digiman_agent import DigimanAgent
 from .digiman_models import (
     KouboResult, VideoPromptResult, AudioInfo,
@@ -56,6 +56,7 @@ class DigimanOrchestrator:
         self.args = args
         self.agent = DigimanAgent(args)
         self.audio: Optional[AudioInfo] = None
+        self.voice_ref: Optional[str] = None
 
     # ── 路径 / 状态辅助 ─────────────────────────────────────
 
@@ -149,6 +150,29 @@ class DigimanOrchestrator:
         self.state.audio = info
         self.state.stage = 'done_audio'
         return info
+
+    def step_voice_ref(self) -> Optional[str]:
+        """[2.5] 音色参考：把参考音频（self.audio.path）裁到前 15s 并缓存。
+
+        H3 的 reference_audio 只规定"输出视频用什么音色"，不决定朗读内容（内容
+        由 prompt 驱动）；且时长须落在 2–15s，越界即 400。源（声音样本）常远超
+        15s，故统一裁 15s 落盘缓存，供所有图生视频请求共用。返回缓存路径；无音频轨
+        或裁剪结果 <2s（源过短）返回 None（该次不带音色参考）。"""
+        if not self.audio:
+            return None
+        fmt = self.audio.fmt or 'mp3'
+        dst = self._f(f'voice_ref.{fmt}')
+        if not self.force and path.isfile(dst) and path.getsize(dst):
+            logger.info(f'[2.5] cache hit，复用音色参考：{dst}')
+        else:
+            cut_audio(self.audio.path, dst, 15)
+            logger.info(f'[2.5] 音色参考裁 15s（源 {path.basename(self.audio.path)}）→ {dst}')
+        dur = self._audio_duration(open(dst, 'rb').read())
+        if dur and dur < 2.0:
+            logger.warning(f'[2.5] 音色参考 {path.basename(dst)} 仅 {dur:.1f}s（<2s），'
+                           f'网关不接受，本次不带音色参考')
+            return None
+        return dst
 
     # ── [3] 数字人视频提示词 ───────────────────────────────
 
@@ -288,34 +312,21 @@ class DigimanOrchestrator:
             dur = max(4, min(8, cap))
         return dur
 
-    def _guard_audio_ref(self, seg: SentenceSegment) -> Optional[str]:
-        """参考音频时长须落在 2–15s（Minimax H3 网关限制，越界创建任务即 400）。
-        越界的句（TTS 过长/过短）放弃该段口型参考——仍会生成视频，完整音轨由
-        step_mux 统一混入——避免整段失败。无音频 / 远端引用原样返回。"""
-        ap = seg.audio_path
-        if not ap or not path.isfile(ap):
-            return ap
-        dur = self._audio_duration(open(ap, 'rb').read())
-        if dur and not (2.0 <= dur <= 15.0):
-            logger.warning(f'[4] 段 {seg.index} 参考音频 {path.basename(ap)} 时长 {dur:.1f}s '
-                          f'超出 2–15s，该段放弃口型参考（仍生成视频，音轨由 step_mux 混入）')
-            return None
-        return ap
-
     def _gen_one_segment(self, seg: SentenceSegment, duration: int,
                          model: str) -> SentenceSegment:
         """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。
         客户端按 -vp/--ttv-type 分发（minimax → MinimaxClient，否则 SeedanceClient），
         两客户端 create_video_task/wait_video_task/download_video 同签名，任务 id 可落盘续跑。
+        音色参考用 self.voice_ref（step_voice_ref 缓存的 ≤15s 声音样本），所有段共用。
         """
         client = create_ttv_client(self.args)
         raw = self._f(f'seg_{seg.index:03d}.mp4')
         first_frame = seg.first_frame or self.args.portrait
         last_frame = seg.last_frame or self.args.portrait
-        audio_ref = self._guard_audio_ref(seg)
+        audio_ref = self.voice_ref
         logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s, '
                     f'首帧={path.basename(first_frame)}, 末帧={path.basename(last_frame)}, '
-                    f'口型参考={"是" if audio_ref else "否"}')
+                    f'音色参考={"是" if audio_ref else "否"}')
         try:
             task_id = client.create_video_task(
                 seg.prompt,
@@ -577,6 +588,7 @@ class DigimanOrchestrator:
         t0 = time.time()
         koubo = self.step_koubo(copy_text)
         audio = self.step_audio(koubo)
+        self.voice_ref = self.step_voice_ref()
         prompt = self.step_video_prompt(koubo)
         self._save_state()
 
@@ -593,9 +605,6 @@ class DigimanOrchestrator:
             logger.info(f'[3.5] cache hit，复用已有 {len(segments)} 个分段提示词')
         else:
             segments = self.step_split_and_prompt(koubo)
-
-        # [3.6] 逐句 TTS（按 --tts-model 走 edge-tts / index-tts），生成每句音频作该段音频参考
-        segments = self.step_gen_sentence_audio(segments)
 
         # [3.8] 帧分配（--micro-pose 时用微姿态关键帧做共享接缝，否则全部肖像首末插值）
         self.step_micro_poses(segments)

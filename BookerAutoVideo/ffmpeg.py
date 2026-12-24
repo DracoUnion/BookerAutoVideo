@@ -72,6 +72,13 @@ def cat(videos, fmt='mp4'):
     return res
 
 
+def cut_audio(src, dst, seconds):
+    """把 src 音频裁到前 seconds 秒，写到 dst（用于音色参考：网关要求参考音频 2–15s）。"""
+    cmd = ['ffmpeg', '-i', src, '-t', str(seconds), dst, '-y']
+    exec_cmd(cmd)
+    return dst
+
+
 def add_srt(video, srt, fontname='黑体', video_fmt='mp4', font_size=None):
     tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
     _safe_mkdir(tmpdir)
