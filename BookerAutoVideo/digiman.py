@@ -27,7 +27,7 @@ from .util import (
     read_yaml_model, write_yaml_model,
     create_ttv_client,
 )
-from .ffmpeg import merge_video_audio, audio_len, cat, cut_audio
+from .ffmpeg import audio_len, cat, cut_audio
 from .digiman_agent import DigimanAgent
 from .digiman_models import (
     KouboResult, VideoPromptResult, AudioInfo,
@@ -511,54 +511,6 @@ class DigimanOrchestrator:
         logger.info(f'[4.5] 分段拼接完成：{merged_path} ({len(merged)} bytes, {len(ok)} 段)')
         return merged_path
 
-    # ── [5] ffmpeg 混音 ────────────────────────────────────
-
-    def step_mux(self, merged_path: Optional[str] = None) -> str:
-        raw = self._f('raw.mp4')
-        video_path = merged_path or raw
-        if not (path.isfile(video_path) and path.getsize(video_path)):
-            logger.error(f'[5] 未找到待混音视频：{video_path}')
-            raise SystemExit(EXIT_ERROR)
-
-        if self.args.no_mux:
-            self.state.output_path = video_path
-            self.state.stage = 'done_mux'
-            logger.info(f'[5] --no-mux，直接输出视频：{video_path}')
-            return video_path
-
-        if not self.audio:
-            logger.warning('[5] 无音频轨，跳过混音，输出原始视频')
-            self.state.output_path = video_path
-            self.state.stage = 'done_mux'
-            return video_path
-
-        final = self._f(f'digiman_{self.key[:8]}.mp4')
-        if not self.force and path.isfile(final) and path.getsize(final):
-            self.state.output_path = final
-            self.state.stage = 'done_mux'
-            logger.info(f'[5] cache hit，最终视频已存在：{final}')
-            return final
-
-        video_bytes = open(video_path, 'rb').read()
-        audio_bytes = open(self.audio.path, 'rb').read()
-        try:
-            merged = merge_video_audio(
-                video_bytes, audio_bytes, video_fmt='mp4', audio_fmt=self.audio.fmt)
-        except Exception as ex:
-            logger.error(f'[5] ffmpeg 混音失败：{ex}，改输出原始视频')
-            merged = b''
-        if not merged:
-            self.state.output_path = video_path
-            self.state.stage = 'done_mux'
-            logger.warning(f'[5] 混音结果为空，输出原始视频：{video_path}')
-            return video_path
-
-        open(final, 'wb').write(merged)
-        self.state.output_path = final
-        self.state.stage = 'done_mux'
-        logger.info(f'[5] 混音完成：{final} ({len(merged)} bytes)')
-        return final
-
     # ── 主流程 ─────────────────────────────────────────────
 
     def run(self):
@@ -612,11 +564,9 @@ class DigimanOrchestrator:
         # [4] 并发生成各段视频
         segments = self.step_seedance_segments(segments)
 
-        # [4.5] 拼接分段视频
-        merged_path = self.step_merge_segments(segments)
-
-        # [5] 混音
-        final = self.step_mux(merged_path)
+        # [4.5] 拼接分段视频（各段已带模型合成音轨，直接拼接即最终成片）
+        final = self.step_merge_segments(segments)
+        self.state.output_path = final
         self._save_state()
         logger.info(f'[*] 数字人视频已生成：{final}，总耗时 {time.time() - t0:.1f}s')
 
@@ -659,7 +609,6 @@ def reg_subparser(subparsers):
                         choices=['16:9', '9:16', '1:1', '4:3', '3:4'], help='画幅（默认 9:16）')
     parser.add_argument('--speaker-desc', default='', help='数字人形象描述（补充给视频提示词）')
     parser.add_argument('--poll-timeout', type=int, default=600, help='Seedance 轮询超时秒（默认 600）')
-    parser.add_argument('--no-mux', action='store_true', help='跳过 ffmpeg 混音，直接输出 Seedance 原始视频')
     parser.add_argument('--micro-pose', action='store_true',
                         help='生成「同一人不同微姿态」肖像做共享接缝（段 i 末帧 = 段 i+1 首帧），'
                              '比纯肖像首末插值更自然；需配置 -im/--tti-model，缺省时退化为原肖像首末插值')

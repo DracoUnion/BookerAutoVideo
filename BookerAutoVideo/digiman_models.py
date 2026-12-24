@@ -66,7 +66,7 @@ class DigimanState(BaseModel):
     key: str = Field(..., description='输入特征 md5（缓存键）')
     stage: str = Field(
         default='init',
-        description='已完成阶段：init / done_koubo / done_audio / done_prompt / done_segments / done_merged / done_mux')
+        description='已完成阶段：init / done_koubo / done_audio / done_prompt / done_segments / done_merged')
     koubo: Optional[KouboResult] = Field(default=None, description='口播稿结果')
     video_prompt: Optional[VideoPromptResult] = Field(default=None, description='数字人视频提示词')
     audio: Optional[AudioInfo] = Field(default=None, description='音频轨信息')
