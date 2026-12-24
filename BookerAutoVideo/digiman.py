@@ -21,13 +21,13 @@ from typing import List, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .util import (
-    safe_mkdir, is_pic, is_audio, extname,
+    safe_mkdir, is_pic, is_audio, is_video_or_audio, is_video, extname,
     indextts_tts, edgetts_cli, load_indextts,
     read_text, write_text,
     read_yaml_model, write_yaml_model,
     create_ttv_client,
 )
-from .ffmpeg import audio_len, cat, cut_audio, merge_video_audio
+from .ffmpeg import audio_len, cat, cut_audio, merge_video_audio, ext_video_audio
 from .digiman_agent import DigimanAgent
 from .digiman_models import (
     KouboResult, VideoPromptResult, AudioInfo,
@@ -134,13 +134,21 @@ class DigimanOrchestrator:
         if not path.isfile(vs):
             logger.error(f'声音样本不存在：{vs}')
             raise SystemExit(EXIT_ERROR)
-        if not is_audio(vs):
-            logger.warning(f'声音样本扩展名非音频（{extname(vs)}），仍按音频处理')
         data = open(vs, 'rb').read()
         if not data:
             logger.error(f'声音样本为空：{vs}')
             raise SystemExit(EXIT_ERROR)
-        fmt = extname(vs) or 'mp3'
+        if not is_video_or_audio(vs):
+            logger.warning(f'声音样本扩展名非音频或视频（{extname(vs)}）')
+            raise SystemExit(EXIT_ERROR)
+        if not is_audio(vs):
+            logger.warning(f'声音样本扩展名为视频（{extname(vs)}），转换为音频')
+            data = ext_video_audio(
+                data, extname(vs), 'mp3'
+            )
+            fmt = 'mp3'
+        else:
+            fmt = extname(vs)
         fpath = self._f(f'audio.{fmt}')
         open(fpath, 'wb').write(data)
         info = AudioInfo(source='voice_sample', path=fpath, fmt=fmt,

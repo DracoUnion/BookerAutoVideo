@@ -107,6 +107,16 @@ def add_srt(video, srt, fontname='黑体', video_fmt='mp4', font_size=None):
     _safe_rmdir(tmpdir)
     return res
 
+def ext_video_audio(video, video_fmt='mp4', audio_fmt='mp3'):
+    tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
+    _safe_mkdir(tmpdir)
+    vfname = path.join(tmpdir, f'video.{video_fmt}')
+    afname = path.join(tmpdir, f'video.{audio_fmt}')
+    cmd = ['ffmpeg', '-i', vfname, '-acodec', 'copy', '-vn', afname, '-y'],
+    exec_cmd(cmd)
+    res = open(afname, 'rb').read()
+    _safe_rmdir(tmpdir)
+    return res
 
 def merge_video_audio(video, audio, video_fmt='mp4', audio_fmt='mp4'):
     tmpdir = path.join(tempfile.gettempdir(), uuid.uuid4().hex)
