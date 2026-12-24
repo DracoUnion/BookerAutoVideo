@@ -49,7 +49,7 @@ def main():
     seed_key = os.environ.get('TTV_API_KEY')
     seed_url = os.environ.get('TTV_BASE_URL')
     seed_model = os.environ.get('TTV_MODEL', '')
-    sv_model_path = os.environ.get('TTV_MODEL_PATH')
+    sv_model_path = os.environ.get('SENCEVOICE_MODEL_PATH')
     pixabay_key = os.environ.get('PIXABAY_API_KEY')
 
     parser = argparse.ArgumentParser(prog="BookerAutoVideo", formatter_class=argparse.RawDescriptionHelpFormatter)
