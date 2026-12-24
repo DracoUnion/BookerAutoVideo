@@ -187,6 +187,21 @@ def _to_audio_ref(path_or_url: str) -> str:
     return s
 
 
+# 素材引用合法 scheme：网关可拉取的 URL / data URI / 账号文件引用。
+# 本地文件不存在时 _to_*_ref 会把路径原样返回（当作远端 URL），提交前须用此表校验。
+_MATERIAL_SCHEMES = ('http://', 'https://', 'data:', 'asset://', 'mm_file://')
+
+
+def _validate_materials(items: List[Tuple[str, Optional[str], Optional[str]]]) -> None:
+    """提交前素材预检：(名称, 原始入参, 规范化引用) 中引用非合法 scheme 即文件缺失，
+    直接抛可读错误（否则路径会被当 URL 发出，网关报 Unsupported material URL）。"""
+    for what, raw, ref in items:
+        if ref and not str(ref).startswith(_MATERIAL_SCHEMES):
+            raise SeedanceError(
+                f'{what}素材文件缺失：{raw}（本地文件未找到，路径原样提交会被网关拒绝）。'
+                f'请确认路径正确，或重跑前序步骤 / --force 重新生成')
+
+
 class SeedanceClient:
     """Seedance API 客户端（requests 同步封装）。"""
 
@@ -453,37 +468,51 @@ class SeedanceClient:
                 传入后驱动数字人按该音频口型/发声，同时置 generate_audio=True。
                 本地文件路径在此自动转 data URI（音频 mime），隔离在各模块外。
         本地文件路径在此自动转 data URI，隔离在各模块外。
+        缺失的本地素材文件提交前即报可读错误（防路径被当 URL 发成
+        Unsupported material URL）；400 参数冲突（首末帧要求 ratio=adaptive、
+        音频素材不支持 data URI）自动纠正并重试一次。
         """
         model_id = _resolve_model(model, self.model)
 
-        content: List[dict] = [{'type': 'text', 'text': prompt}]
-        if first_frame:
-            content.append({
-                'type': 'image_url',
-                'image_url': {'url': _to_image_ref(first_frame)},
-                'role': 'first_frame',
-            })
-        if last_frame:
-            content.append({
-                'type': 'image_url',
-                'image_url': {'url': _to_image_ref(last_frame)},
-                'role': 'last_frame',
-            })
-        if audio_ref:
-            content.append({
-                'type': 'audio_url',
-                'audio_url': {'url': _to_audio_ref(audio_ref)},
-                'role': 'reference_audio',
-            })
-
+        # ── 素材引用：先转换再预检（防缺失本地文件把路径原样当 URL 发出） ──
+        ff_ref = _to_image_ref(first_frame) if first_frame else None
+        lf_ref = _to_image_ref(last_frame) if last_frame else None
+        au_ref = _to_audio_ref(audio_ref) if audio_ref else None
         refs = list(ref_images or [])
         if len(refs) > max_ref_images:
             logger.warning(f'参考图数量 {len(refs)} 超过上限 {max_ref_images}，截断')
             refs = refs[:max_ref_images]
-        for ref in refs:
+        ri_refs = [_to_image_ref(r) for r in refs]
+        _validate_materials([
+            ('首帧', first_frame, ff_ref),
+            ('末帧', last_frame, lf_ref),
+            ('音频参考', audio_ref, au_ref),
+            *[(f'参考图 #{i}', raw, ref) for i, (raw, ref) in enumerate(zip(refs, ri_refs))],
+        ])
+
+        content: List[dict] = [{'type': 'text', 'text': prompt}]
+        if ff_ref:
             content.append({
                 'type': 'image_url',
-                'image_url': {'url': _to_image_ref(ref)},
+                'image_url': {'url': ff_ref},
+                'role': 'first_frame',
+            })
+        if lf_ref:
+            content.append({
+                'type': 'image_url',
+                'image_url': {'url': lf_ref},
+                'role': 'last_frame',
+            })
+        if au_ref:
+            content.append({
+                'type': 'audio_url',
+                'audio_url': {'url': au_ref},
+                'role': 'reference_audio',
+            })
+        for ref in ri_refs:
+            content.append({
+                'type': 'image_url',
+                'image_url': {'url': ref},
                 'role': 'reference_image',
             })
 
@@ -493,23 +522,58 @@ class SeedanceClient:
             'ratio': ratio,
             'duration': duration,
             'resolution': resolution,
-            'generate_audio': bool(audio_ref) or audio,
             'watermark': False,
         }
+        # generate_audio 只对支持该参数的模型显式设置（seedance-* / happywan 等），
+        # 取值语义与旧版一致（bool(audio_ref) or audio）；
+        # MiniMax-H3 经 metaso Ark 兼容层传该参数会 400（unsupported_parameter:
+        # model_parameters）；H3 默认原生音画同步输出，省略即等效开启。
+        if model_id != 'MiniMax-H3':
+            payload['generate_audio'] = bool(audio_ref) or audio
 
         logger.info(f'创建 Seedance 图生视频任务：model={model_id}, duration={duration}s, '
                     f'ratio={ratio}, 参考图 {len(refs)} 张, 音频参考 {"是" if audio_ref else "否"}, '
                     f'首帧 {"是" if first_frame else "否"}, 末帧 {"是" if last_frame else "否"}')
         logger.debug(f'提示词：{prompt[:200]}...')
 
+        url = f'{self.base_url}/contents/generations/tasks'
         try:
-            resp = self._http.post(
-                f'{self.base_url}/contents/generations/tasks',
-                json=payload,
-                timeout=self._request_timeout,
-            )
+            resp = self._http.post(url, json=payload, timeout=self._request_timeout)
         except Exception as e:
             raise SeedanceError(f'创建图生视频任务失败：{e}') from e
+
+        # ── 400 自动纠正阶梯：两类已知网关参数冲突，各最多重试一次 ─────────────
+        # metaso Ark 端点：① 图生视频（首/末帧）要求 ratio=adaptive；
+        # ② 音频素材不接受 data URI（图片 data URI 可用）→ 去掉音频参考重试。
+        # 未命中规则的网关（如火山方舟原生）行为不变。
+        while resp.status_code == 400:
+            err = self._ark_error(resp, '创建图生视频任务').lower()
+            param = ''
+            try:
+                param = str(((resp.json().get('error') or {}).get('param')) or '').lower()
+            except Exception:
+                pass
+            has_audio = any(c.get('type') == 'audio_url' for c in payload['content'])
+            fixed = False
+            if 'adaptive' in err and (first_frame or last_frame) and payload['ratio'] != 'adaptive':
+                payload['ratio'] = 'adaptive'
+                logger.warning(f'创建图生视频任务 400：{self._ark_error(resp, "创建图生视频任务")} '
+                               f'→ 首末帧模式要求 ratio=adaptive，自动重试')
+                fixed = True
+            elif 'material url' in err and 'audio_url' in param and has_audio:
+                payload['content'] = [c for c in payload['content'] if c.get('type') != 'audio_url']
+                # 仅当该 key 本就在 payload 里（非 H3 模型）才改写，避免给 H3 塞入它不接受的参数
+                if 'generate_audio' in payload:
+                    payload['generate_audio'] = audio
+                logger.warning(f'创建图生视频任务 400：网关不接受该音频参考（{param}），'
+                               f'→ 去掉音频参考重试（TTS 口型参考失效，不影响后续 ffmpeg 混音）')
+                fixed = True
+            if not fixed:
+                break
+            try:
+                resp = self._http.post(url, json=payload, timeout=self._request_timeout)
+            except Exception as e:
+                raise SeedanceError(f'创建图生视频任务失败（重试）：{e}') from e
 
         self._check(resp, '创建图生视频任务失败')
 
