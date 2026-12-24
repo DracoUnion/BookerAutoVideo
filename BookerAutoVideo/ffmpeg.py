@@ -112,7 +112,7 @@ def ext_video_audio(video, video_fmt='mp4', audio_fmt='mp3'):
     _safe_mkdir(tmpdir)
     vfname = path.join(tmpdir, f'video.{video_fmt}')
     afname = path.join(tmpdir, f'video.{audio_fmt}')
-    cmd = ['ffmpeg', '-i', vfname, '-acodec', 'copy', '-vn', afname, '-y'],
+    cmd = ['ffmpeg', '-i', vfname, '-acodec', 'copy', '-vn', afname, '-y']
     exec_cmd(cmd)
     res = open(afname, 'rb').read()
     _safe_rmdir(tmpdir)
