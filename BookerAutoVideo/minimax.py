@@ -23,6 +23,7 @@ import re
 import math
 import time
 import base64
+import random
 import mimetypes
 import logging
 from typing import List, Optional, Tuple, Union
@@ -42,6 +43,11 @@ _SIZE_MAX_PX = 20_000_000
 
 # 网关参考图数量上限
 MAX_REF_IMAGES = 3
+
+# 创建任务遇 429（并发上限/限流，网关提示 "please retry later"）的指数退避等待预算（秒）。
+# 并发上限随在途任务完成而释放，等待期间按指数退避 + 抖动重试；累计超过此预算则
+# 放弃重试，交由 _check 正常抛出该 429。
+_RATE_WAIT_BUDGET = 600
 
 
 class MinimaxError(Exception):
@@ -226,6 +232,28 @@ class MinimaxClient:
                 f'详情：{self._err_msg(resp)}')
         if resp.status_code >= 400:
             raise MinimaxError(f'{ctx}（HTTP {resp.status_code}）：{self._err_msg(resp)}')
+
+    def _post_backoff(self, url: str, payload: dict, ctx: str) -> requests.Response:
+        """POST；遇 429（并发上限/限流，网关提示 please retry later）做指数退避 + 抖动
+        重试，直到拿到非 429 响应或累计等待达 _RATE_WAIT_BUDGET。网络异常原样抛出。
+
+        并发上限随在途任务完成而逐步释放，故 429 是可等待的瞬时限流，值得退避重试；
+        其它状态码（含 401/402/403）直接返回，交由 _check 决定语义。
+        """
+        waited, attempt = 0.0, 0
+        while True:
+            resp = self._http.post(url, json=payload, timeout=self._request_timeout)
+            if resp.status_code != 429:
+                return resp
+            if waited >= _RATE_WAIT_BUDGET:
+                logger.warning(f'{ctx}：429 退避已达 {int(_RATE_WAIT_BUDGET)}s 预算，放弃重试')
+                return resp
+            sleep_s = min(30.0, 5.0 * (2 ** attempt)) + random.uniform(0.0, 2.0)
+            logger.warning(f'{ctx}：429 并发/限流（请重试）→ {sleep_s:.1f}s 后重试'
+                           f'（累计 {waited + sleep_s:.0f}s / 预算 {int(_RATE_WAIT_BUDGET)}s）')
+            time.sleep(sleep_s)
+            waited += sleep_s
+            attempt += 1
 
     # ── 文生图 / 参考图生图（异步任务）────────────────────────────
 
@@ -455,11 +483,8 @@ class MinimaxClient:
         logger.debug(f'提示词：{prompt[:200]}...')
 
         try:
-            resp = self._http.post(
-                f'{self.base_url}/video_generation',
-                json=payload,
-                timeout=self._request_timeout,
-            )
+            resp = self._post_backoff(f'{self.base_url}/video_generation', payload,
+                                      '创建图生视频任务')
         except Exception as e:
             raise MinimaxError(f'创建图生视频任务失败：{e}') from e
 

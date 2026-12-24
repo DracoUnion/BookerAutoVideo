@@ -22,6 +22,7 @@ import os
 import re
 import time
 import base64
+import random
 import mimetypes
 import logging
 import uuid
@@ -33,6 +34,11 @@ import requests
 logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3'
+
+# 创建任务遇 429（并发上限/限流，网关提示 "please retry later"）的指数退避等待预算（秒）。
+# 并发上限随在途任务完成而释放，等待期间按指数退避 + 抖动重试；累计超过此预算则
+# 放弃重试，交由 _check 正常抛出该 429。
+_RATE_WAIT_BUDGET = 600
 
 # 便捷别名 → 方舟真实模型 ID。未命中则原样透传（视为已是真实模型 ID / 接入点 ID）。
 _MODEL_ALIASES = {
@@ -260,6 +266,28 @@ class SeedanceClient:
                 f'详情：{self._ark_error(resp, ctx)}')
         if resp.status_code >= 400:
             raise SeedanceError(f'{ctx}（HTTP {resp.status_code}）：{self._ark_error(resp, ctx)}')
+
+    def _post_backoff(self, url: str, payload: dict, ctx: str) -> requests.Response:
+        """POST；遇 429（并发上限/限流，网关提示 please retry later）做指数退避 + 抖动
+        重试，直到拿到非 429 响应或累计等待达 _RATE_WAIT_BUDGET。网络异常原样抛出。
+
+        并发上限随在途任务完成而逐步释放，故 429 是可等待的瞬时限流，值得退避重试；
+        其它状态码（含 401/402/403）直接返回，交由 _check 决定语义。
+        """
+        waited, attempt = 0.0, 0
+        while True:
+            resp = self._http.post(url, json=payload, timeout=self._request_timeout)
+            if resp.status_code != 429:
+                return resp
+            if waited >= _RATE_WAIT_BUDGET:
+                logger.warning(f'{ctx}：429 退避已达 {int(_RATE_WAIT_BUDGET)}s 预算，放弃重试')
+                return resp
+            sleep_s = min(30.0, 5.0 * (2 ** attempt)) + random.uniform(0.0, 2.0)
+            logger.warning(f'{ctx}：429 并发/限流（请重试）→ {sleep_s:.1f}s 后重试'
+                           f'（累计 {waited + sleep_s:.0f}s / 预算 {int(_RATE_WAIT_BUDGET)}s）')
+            time.sleep(sleep_s)
+            waited += sleep_s
+            attempt += 1
 
     @staticmethod
     def _extract_task_id(data) -> Optional[str]:
@@ -538,7 +566,7 @@ class SeedanceClient:
 
         url = f'{self.base_url}/contents/generations/tasks'
         try:
-            resp = self._http.post(url, json=payload, timeout=self._request_timeout)
+            resp = self._post_backoff(url, payload, '创建图生视频任务')
         except Exception as e:
             raise SeedanceError(f'创建图生视频任务失败：{e}') from e
 
@@ -571,7 +599,7 @@ class SeedanceClient:
             if not fixed:
                 break
             try:
-                resp = self._http.post(url, json=payload, timeout=self._request_timeout)
+                resp = self._post_backoff(url, payload, '创建图生视频任务（400纠正重试）')
             except Exception as e:
                 raise SeedanceError(f'创建图生视频任务失败（重试）：{e}') from e
 
