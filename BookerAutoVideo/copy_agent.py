@@ -29,9 +29,9 @@ class CopyAgent:
 
     def __init__(self, args, out_dir: str):
         self.args = args
-        self.model = getattr(args, 'model', '') or ''
+        self.model = getattr(args, 'oai_model', '') or ''
         # 看参考帧网格需要"看图"的模型：优先视觉模型，退化为普通模型
-        self.vlm_model = getattr(args, 'vmodel', '') or self.model
+        self.vlm_model = getattr(args, 'oai_vmodel', '') or self.model
         self.tt_model = getattr(args, 'tti_model', '') or ''
         self.img_size = getattr(args, 'size', '1024x1792')
         self.img_retry = int(getattr(args, 'img_retry', 3) or 3)

@@ -56,7 +56,7 @@ def mknote_text(text, args):
     text = re.sub(RE_PIC, '', text)
     # 调用 LLM 生成笔记
     ques = render_prompt(DFT_PMT, text=text)
-    res = llm.ask_chatgpt_retry(ques, args.model, args, ext_cont_block)
+    res = llm.ask_chatgpt_retry(ques, args.oai_model, args, ext_cont_block)
     # 提取代码块
     res, blocks = repl_code_block(res)
     # 还原图片链接

@@ -27,7 +27,7 @@ class ComicDramaAgent:
 
     def __init__(self, args):
         self.args = args
-        self.model = getattr(args, 'model', None)
+        self.model = getattr(args, 'oai_model', None)
         self.tt_model = getattr(args, 'tti_model', '') or getattr(args, 'im', '')
         self.pj_dir = path.abspath(getattr(args, 'out', '.'))
         self.asset_dir = path.join(self.pj_dir, 'asset')

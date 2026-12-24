@@ -115,8 +115,8 @@ class OpenAIClient:
     def from_args(cls, args):
         """从命令行参数对象构造 OpenAIClient。"""
         return cls(
-            api_key=getattr(args, 'key', None),
-            base_url=getattr(args, 'host', None),
+            api_key=getattr(args, 'oai_key', None),
+            base_url=getattr(args, 'oai_host', None),
             user_agent=getattr(args, 'user_agent', 'claude-cli/2.1.41 (external, cli)'),
             stream=not getattr(args, 'no_stream', False),
             timeout=openai.Timeout(

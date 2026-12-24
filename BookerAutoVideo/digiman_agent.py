@@ -35,7 +35,7 @@ class DigimanAgent:
 
     def __init__(self, args):
         self.args = args
-        self.model = getattr(args, 'model', None)
+        self.model = getattr(args, 'oai_model', None)
         # 图生图（微姿态肖像 --micro-pose）：复用全局 -ik/-ih/-im（tti_*）
         self.tti_model = getattr(args, 'tti_model', '') or ''
         self.img_retry = int(getattr(args, 'img_retry', 3) or 3)

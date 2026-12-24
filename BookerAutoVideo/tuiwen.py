@@ -271,7 +271,7 @@ class TuiwenOrchestrator:
         if not novel.strip():
             logger.error('小说文本为空：请传入非空文本（或指向非空文件）')
             raise SystemExit(EXIT_ERROR)
-        if not getattr(self.args, 'model', None):
+        if not getattr(self.args, 'oai_model', None):
             logger.warning('未配置 LLM 模型（-m/--model），S1/S3/S4 的 LLM 步骤将失败')
         self.key = self._input_key(novel)
         t0 = self._start_time()

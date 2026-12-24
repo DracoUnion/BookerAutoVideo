@@ -35,9 +35,9 @@ class ReAgent:
 
     def __init__(self, args, out_dir: str):
         self.args = args
-        self.model = getattr(args, 'model', '') or ''
+        self.model = getattr(args, 'oai_model', '') or ''
         # 判镜需要能"看图"的模型：优先视觉模型，退化为普通模型（端点若支持多模态即可用）
-        self.vlm_model = getattr(args, 'vmodel', '') or self.model
+        self.vlm_model = getattr(args, 'oai_vmodel', '') or self.model
         self.out_dir = out_dir
         self.cache_dir = path.join(out_dir, 'cache')
         os.makedirs(self.cache_dir, exist_ok=True)

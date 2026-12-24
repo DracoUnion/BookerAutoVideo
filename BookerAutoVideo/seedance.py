@@ -730,15 +730,15 @@ def create_client_from_args(args) -> SeedanceClient:
 
     优先级：CLI > 环境变量 > 默认值
     """
-    api_key = getattr(args, 'seedance_key', None) or os.environ.get('SEEDANCE_API_KEY')
-    base_url = getattr(args, 'seedance_host', None) \
+    api_key = getattr(args, 'ttv_key', None) or os.environ.get('SEEDANCE_API_KEY')
+    base_url = getattr(args, 'ttv_host', None) \
         or os.environ.get('SEEDANCE_BASE_URL', DEFAULT_BASE_URL)
-    model = getattr(args, 'seedance_model', None) \
+    model = getattr(args, 'ttv_model', None) \
         or os.environ.get('SEEDANCE_MODEL', 'seedance-2.0')
     poll_timeout = getattr(args, 'poll_timeout', 600)
 
     if not api_key:
-        raise SeedanceAuthError('未配置 Seedance API Key（--seedance-key 或 SEEDANCE_API_KEY）')
+        raise SeedanceAuthError('未配置 TTV API Key（-vk/--ttv-key 或 SEEDANCE_API_KEY）')
 
     return SeedanceClient(
         api_key=api_key,

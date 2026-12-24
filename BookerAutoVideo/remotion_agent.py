@@ -23,7 +23,7 @@ class RemotionAgent:
 
     def __init__(self, args):
         self.args = args
-        self.model = getattr(args, 'model', None)
+        self.model = getattr(args, 'oai_model', None)
         self.pj_dir = path.abspath(args.dir)
         self.asset_dir = path.join(self.pj_dir, 'asset')
         os.makedirs(self.asset_dir, exist_ok=True)

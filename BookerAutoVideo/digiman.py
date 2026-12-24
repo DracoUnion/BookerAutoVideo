@@ -101,7 +101,7 @@ class DigimanOrchestrator:
             os.path.abspath(a.portrait), copy_text, a.extra_command,
             os.path.abspath(a.voice_sample) if a.voice_sample else '',
             a.resolution, a.ratio, str(a.duration), str(a.max_duration),
-            str(getattr(a, 'seedance_model', '')),
+            str(getattr(a, 'ttv_model', '')),
         )
 
     # ── [1] 口播稿 ─────────────────────────────────────────
@@ -418,7 +418,7 @@ class DigimanOrchestrator:
     def step_seedance_segments(self, segments: List[SentenceSegment]) -> List[SentenceSegment]:
         """[4] 并发为每句提交图生视频任务，轮询并下载片段。"""
         duration = self._resolve_duration_per_seg(len(segments))
-        model = self.args.seedance_model or 'seedance-2.0'
+        model = self.args.ttv_model or 'seedance-2.0'
         # 断点续跑：已有本地片段的段跳过
         pending = [s for s in segments
                    if not (s.segment_path and path.isfile(s.segment_path) and path.getsize(s.segment_path))]
@@ -544,7 +544,7 @@ class DigimanOrchestrator:
         if not copy_text:
             logger.error('文案为空：请传入非空文案（或指向非空文件）')
             raise SystemExit(EXIT_ERROR)
-        if not getattr(self.args, 'model', None):
+        if not getattr(self.args, 'oai_model', None):
             logger.error('未配置 LLM 模型（-m/--model），无法生成口播稿')
             raise SystemExit(EXIT_ERROR)
 

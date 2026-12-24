@@ -46,7 +46,7 @@ def ttv(text, args):
         extra=args.tti_command,
     )
     query = oai_client.ask_chatgpt_retry(
-        ques, args.model, args,
+        ques, args.oai_model, args,
         ext_cont_block,
     ).strip() or text
     ttv_client = PixabayClient(api_key=args.pixabay_key)
@@ -77,7 +77,7 @@ def tti(text, args):
             extra=args.tti_command,
         )
         query = oai_client.ask_chatgpt_retry(
-            ques, args.model, args,
+            ques, args.oai_model, args,
             ext_cont_block,
         ).strip() or text
         tti_client = PixabayClient(api_key=args.pixabay_key)
@@ -90,7 +90,7 @@ def tti(text, args):
             size=args.tti_size,
         )
         query = oai_client.ask_chatgpt_retry(
-            ques, args.model, args,
+            ques, args.oai_model, args,
             ext_cont_block,
         )
         tti_client = create_tti_client(args)
