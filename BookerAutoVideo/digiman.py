@@ -288,6 +288,20 @@ class DigimanOrchestrator:
             dur = max(4, min(8, cap))
         return dur
 
+    def _guard_audio_ref(self, seg: SentenceSegment) -> Optional[str]:
+        """参考音频时长须落在 2–15s（Minimax H3 网关限制，越界创建任务即 400）。
+        越界的句（TTS 过长/过短）放弃该段口型参考——仍会生成视频，完整音轨由
+        step_mux 统一混入——避免整段失败。无音频 / 远端引用原样返回。"""
+        ap = seg.audio_path
+        if not ap or not path.isfile(ap):
+            return ap
+        dur = self._audio_duration(open(ap, 'rb').read())
+        if dur and not (2.0 <= dur <= 15.0):
+            logger.warning(f'[4] 段 {seg.index} 参考音频 {path.basename(ap)} 时长 {dur:.1f}s '
+                          f'超出 2–15s，该段放弃口型参考（仍生成视频，音轨由 step_mux 混入）')
+            return None
+        return ap
+
     def _gen_one_segment(self, seg: SentenceSegment, duration: int,
                          model: str) -> SentenceSegment:
         """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。
@@ -298,8 +312,10 @@ class DigimanOrchestrator:
         raw = self._f(f'seg_{seg.index:03d}.mp4')
         first_frame = seg.first_frame or self.args.portrait
         last_frame = seg.last_frame or self.args.portrait
+        audio_ref = self._guard_audio_ref(seg)
         logger.info(f'[4] 段 {seg.index} 提交图生视频任务：duration={duration}s, '
-                    f'首帧={path.basename(first_frame)}, 末帧={path.basename(last_frame)}')
+                    f'首帧={path.basename(first_frame)}, 末帧={path.basename(last_frame)}, '
+                    f'口型参考={"是" if audio_ref else "否"}')
         try:
             task_id = client.create_video_task(
                 seg.prompt,
@@ -307,7 +323,7 @@ class DigimanOrchestrator:
                 ratio=self.args.ratio, audio=False, model=model,
                 first_frame=first_frame,
                 last_frame=last_frame,
-                audio_ref=seg.audio_path)
+                audio_ref=audio_ref)
             seg.task_id = task_id
             seg.status = 'running'
             video_url = client.wait_video_task(task_id)
