@@ -27,7 +27,7 @@ from .util import (
     read_yaml_model, write_yaml_model,
     create_ttv_client,
 )
-from .ffmpeg import audio_len, cat, cut_audio
+from .ffmpeg import audio_len, cat, cut_audio, merge_video_audio
 from .digiman_agent import DigimanAgent
 from .digiman_models import (
     KouboResult, VideoPromptResult, AudioInfo,
@@ -255,11 +255,11 @@ class DigimanOrchestrator:
     # ── [3.6] 逐句 TTS（edge-tts / index-tts，按 --tts-model） ─────────────
 
     def step_gen_sentence_audio(self, segments: List[SentenceSegment]) -> List[SentenceSegment]:
-        """[3.6] 为每句口播生成 TTS 音频，作为该段 Seedance 的音频参考。
+        """[3.6] 为每句口播生成 TTS 音频（--tts 开启时逐句覆盖各段自带音轨）。
 
         按 --tts-model：edgetts 走 edgetts_cli；indextts 先 load_indextts 再合成
         （参考音频用 --indextts-ref-audio，缺省用内置 sample.mp3）。已生成且非
-        --force 则复用；某句失败则留空 audio_path（该段回退为无音频参考，不阻断）。
+        --force 则复用；某句失败则留空 audio_path（该段保留视频自带音轨，不阻断）。
         """
         a = self.args
         tts_model = getattr(a, 'tts_model', 'edgetts')
@@ -489,6 +489,38 @@ class DigimanOrchestrator:
         self._save_state()
         return segments
 
+    def step_attach_tts(self, segments: List[SentenceSegment]) -> List[SentenceSegment]:
+        """[4.2] --tts：把每句 TTS（seg.audio_path）拼到对应段视频上，覆盖视频自带音轨。
+
+        仅处理生成成功且有 TTS 的段：ffmpeg 抽掉视频自带音轨、换成该句 TTS，输出
+        seg_NNN_tts.mp4 并让段指向它（缓存命中则复用）。无 TTS / 未生成 / 混音失败的段
+        保留自带音轨，不影响后续拼接。"""
+        for seg in segments:
+            if seg.status != 'succeeded' or not seg.segment_path or not seg.audio_path:
+                continue
+            if not (path.isfile(seg.segment_path) and path.getsize(seg.segment_path)):
+                continue
+            out = self._f(f'seg_{seg.index:03d}_tts.mp4')
+            if path.isfile(out) and path.getsize(out):
+                seg.segment_path = out
+                continue
+            video = open(seg.segment_path, 'rb').read()
+            tts = open(seg.audio_path, 'rb').read()
+            try:
+                mixed = merge_video_audio(video, tts, video_fmt='mp4', audio_fmt='mp3')
+            except Exception as ex:
+                logger.warning(f'[4.2] 段 {seg.index} TTS 混音失败：{ex}，保留视频自带音轨')
+                continue
+            if not mixed:
+                logger.warning(f'[4.2] 段 {seg.index} TTS 混音结果为空，保留视频自带音轨')
+                continue
+            open(out, 'wb').write(mixed)
+            seg.segment_path = out
+            logger.info(f'[4.2] 段 {seg.index} TTS 已覆盖自带音轨 → {out}')
+        self.state.segments = segments
+        self._save_state()
+        return segments
+
     def step_merge_segments(self, segments: List[SentenceSegment]) -> str:
         """[4.5] ffmpeg concat 按顺序把各分段片段拼接成完整视频。"""
         ok = [s for s in segments
@@ -564,7 +596,12 @@ class DigimanOrchestrator:
         # [4] 并发生成各段视频
         segments = self.step_seedance_segments(segments)
 
-        # [4.5] 拼接分段视频（各段已带模型合成音轨，直接拼接即最终成片）
+        # [4.2] --tts：逐句 TTS 覆盖各段自带音轨（否则各段保留模型合成语音）
+        if getattr(self.args, 'tts', False):
+            segments = self.step_gen_sentence_audio(segments)
+            self.step_attach_tts(segments)
+
+        # [4.5] 拼接分段视频（各段已带音轨：--tts 时为逐句 TTS，否则为模型合成语音）
         final = self.step_merge_segments(segments)
         self.state.output_path = final
         self._save_state()
@@ -593,6 +630,9 @@ def reg_subparser(subparsers):
     # 音频
     parser.add_argument('--voice-sample', default='',
                         help='声音样本音频路径（可选；传入则直接作为音频轨）')
+    parser.add_argument('--tts', action='store_true',
+                        help='逐句 TTS 覆盖各段自带音轨：给每句文本生成 TTS（缺省 edge-tts）并拼到每段视频上，'
+                             '替换视频自带的合成语音')
     # 分句
     parser.add_argument('--seg-min-len', type=int, default=50,
                         help='分句最小字数（默认 50）')
