@@ -233,7 +233,7 @@ class CopyOrchestrator:
                 else:
                     open(full_img, 'wb').write(gen_mono_color(w, h, [90, 90, 90]))
                     logger.info(f'  镜 {s.index} 未文生图（占位）→ img_{s.index:02d}.png')
-            # 视频：图生视频（可选，--ttv；TTI 图作首帧 → Seedance；失败兜底静帧）
+            # 视频：图生视频（可选，--ttv；TTI 图作首帧 → TTV 后端（-vp：seedance/minimax）；失败兜底静帧）
             if use_ttv:
                 full_vid = path.join(self.assets_dir, f'vid_{s.index:02d}.mp4')
                 if not self.args.force and path.isfile(full_vid) and path.getsize(full_vid):
@@ -400,7 +400,7 @@ def reg_subparser(subparsers):
                         help='TTV 单镜生成片段时长秒数（默认 8；C4 会拉伸/循环到镜头时长）')
     parser.add_argument('--ttv-ratio', default='9:16', help='TTV 片段画幅（默认 9:16 竖屏）')
     parser.add_argument('--poll-timeout', type=int, default=600,
-                        help='Seedance 图生视频轮询超时秒（默认 600）')
+                        help='TTV 图生视频轮询超时秒（默认 600）')
     parser.add_argument('--subtitle-max-len', type=int, default=15, help='单条字幕最大字数（默认 15）')
     parser.add_argument('--subtitle-size', type=int, default=36, help='字幕字号 FontSize（默认 36，比默认略小）')
     parser.add_argument('--no-subtitle', action='store_true', help='不烧录字幕')

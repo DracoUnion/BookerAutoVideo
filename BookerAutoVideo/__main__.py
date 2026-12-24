@@ -49,6 +49,7 @@ def main():
     seed_key = os.environ.get('TTV_API_KEY')
     seed_url = os.environ.get('TTV_BASE_URL')
     seed_model = os.environ.get('TTV_MODEL', '')
+    ttv_type = os.environ.get('TTV_API_TYPE', 'seedance')
     sv_model_path = os.environ.get('SENCEVOICE_MODEL_PATH')
     pixabay_key = os.environ.get('PIXABAY_API_KEY')
 
@@ -66,6 +67,8 @@ def main():
     parser.add_argument('-vk', '--ttv-key', default=seed_key, help='TTV API Key（默认环境变量 TTV_API_KEY）')
     parser.add_argument('-vh', '--ttv-host', default=seed_url, help='TTV Base URL（默认环境变量 TTV_BASE_URL）')
     parser.add_argument('-vm', '--ttv-model', default=seed_model, help='图生视频模型名（默认环境变量 TTV_MODEL）')
+    parser.add_argument('-vp', '--ttv-type', default=ttv_type,
+                        help='图生视频后端：minimax（MiniMax H3 原生）或 seedance（Ark 兼容，默认；默认取环境变量 TTV_API_TYPE）')
     parser.add_argument('-pk', '--pixabay-key', default=pixabay_key, help='Pixabay API Key（默认环境变量 PIXABAY_API_KEY）')
     parser.add_argument('-sv', '--sencevoice', default=sv_model_path, help='SenceVoice 模型路径')
     # Index-TTS 全局参数

@@ -15,9 +15,8 @@ from typing import List, Optional
 
 from pydantic import parse_obj_as
 
-from .util import read_yaml_model, write_yaml_model, edgetts_cli, create_tti_client
+from .util import read_yaml_model, write_yaml_model, edgetts_cli, create_tti_client, create_ttv_client
 from .openai import OpenAIClient
-from .seedance import create_client_from_args
 from .copy_pmt import (
     COPY_SCRIPT_PMT, render_prompt, ext_code_block, gen_objs_md5, json_dump_plan,
 )
@@ -91,25 +90,27 @@ class CopyAgent:
             prompt, self.tt_model, size=self.img_size, retry=self.img_retry,
         )
 
-    # ── C3：图生视频（Seedance；TTI 图作首帧）─────────────────
+    # ── C3：图生视频（-vp/--ttv-type：minimax → MinimaxClient / 否则 SeedanceClient；TTI 图作首帧） ──
 
-    def _seedance(self):
-        """惰性创建 SeedanceClient（读 -sk/-sh/-sm 或 SEEDANCE_* 环境变量）。"""
-        if getattr(self, '_seedance_client', None) is None:
-            self._seedance_client = create_client_from_args(self.args)
-        return self._seedance_client
+    def _ttv(self):
+        """惰性创建 TTV 客户端（按 -vp/--ttv-type 分发；minimax 走 metaso 原生 H3 视频协议）。"""
+        if getattr(self, '_ttv_client', None) is None:
+            self._ttv_client = create_ttv_client(self.args)
+        return self._ttv_client
 
     def gen_shot_video(self, motion_prompt: str, first_frame: str, dest: str,
                        duration: int = 8, ratio: str = '9:16',
                        resolution: str = '720p') -> str:
-        """以 first_frame（TTI 图）为首帧做图生视频，下载到 dest。失败抛 SeedanceError。"""
-        client = self._seedance()
-        task_id = client.create_video_task(
-            motion_prompt, duration=duration, ratio=ratio, resolution=resolution,
-            audio=False, first_frame=first_frame,
-        )
-        url = client.wait_video_task(task_id)
-        return client.download_video(url, dest)
+        """以 first_frame（TTI 图）为首帧做图生视频，下载到 dest。
+
+        后端由 -vp/--ttv-type 决定：minimax → MinimaxClient.call_ttv_retry，
+        否则 SeedanceClient.call_ttv_retry（同一签名）。失败抛错（编排器捕获后
+        兜底静帧）；最终返回本地视频路径（或视频 URL）。
+        """
+        return self._ttv().call_ttv_retry(
+            motion_prompt, None, duration=duration, ratio=ratio, resolution=resolution,
+            audio=False, first_frame=first_frame, dest_path=dest,
+            retry=3, nothrow=False)
 
     # ── C3：旁白 TTS（产出字节；不可用返回 None → 静音兜底）────
 

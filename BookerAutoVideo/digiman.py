@@ -25,6 +25,7 @@ from .util import (
     indextts_tts, edgetts_cli, load_indextts,
     read_text, write_text,
     read_yaml_model, write_yaml_model,
+    create_ttv_client,
 )
 from .ffmpeg import merge_video_audio, audio_len, cat
 from .digiman_agent import DigimanAgent
@@ -33,10 +34,8 @@ from .digiman_models import (
     DigimanState, SentenceSegment,
 )
 from .digiman_pmt import gen_objs_md5
-from .seedance import (
-    SeedanceAuthError, SeedanceTimeoutError, SeedanceError,
-    create_client_from_args,
-)
+from .seedance import SeedanceAuthError, SeedanceTimeoutError, SeedanceError
+from .minimax import MinimaxAuthError, MinimaxTimeoutError, MinimaxError
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 EXIT_OK = 0
 EXIT_ERROR = 2            # 输入缺失 / 音频合成失败 / 生成失败
-EXIT_AUTH = 4             # Seedance 鉴权失败（401/403）
+EXIT_AUTH = 4             # TTV 鉴权失败（401/403）
 EXIT_POLL_TIMEOUT = 5     # 轮询超时
 EXIT_DOWNLOAD_FAIL = 6    # 下载失败
 
@@ -291,8 +290,11 @@ class DigimanOrchestrator:
 
     def _gen_one_segment(self, seg: SentenceSegment, duration: int,
                          model: str) -> SentenceSegment:
-        """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。"""
-        client = create_client_from_args(self.args)
+        """为单句生成视频：提交任务→轮询→下载。每个线程独立创建客户端。
+        客户端按 -vp/--ttv-type 分发（minimax → MinimaxClient，否则 SeedanceClient），
+        两客户端 create_video_task/wait_video_task/download_video 同签名，任务 id 可落盘续跑。
+        """
+        client = create_ttv_client(self.args)
         raw = self._f(f'seg_{seg.index:03d}.mp4')
         first_frame = seg.first_frame or self.args.portrait
         last_frame = seg.last_frame or self.args.portrait
@@ -315,16 +317,16 @@ class DigimanOrchestrator:
                 client.download_video(video_url, raw, max_retries=3)
             seg.segment_path = raw
             logger.info(f'[4] 段 {seg.index} 完成：{raw}')
-        except SeedanceAuthError as ex:
+        except (SeedanceAuthError, MinimaxAuthError) as ex:
             seg.status = 'failed'
             seg.error = str(ex)
             logger.error(f'[4] 段 {seg.index} 鉴权失败：{ex}')
             raise
-        except SeedanceTimeoutError as ex:
+        except (SeedanceTimeoutError, MinimaxTimeoutError) as ex:
             seg.status = 'failed'
             seg.error = str(ex)
             logger.error(f'[4] 段 {seg.index} 轮询超时：{ex}')
-        except SeedanceError as ex:
+        except (SeedanceError, MinimaxError) as ex:
             seg.status = 'failed'
             seg.error = str(ex)
             logger.error(f'[4] 段 {seg.index} 失败：{ex}')
@@ -437,7 +439,7 @@ class DigimanOrchestrator:
                 idx = futures[fut]
                 try:
                     seg = fut.result()
-                except SeedanceAuthError:
+                except (SeedanceAuthError, MinimaxAuthError):
                     auth_failed = True
                     continue
                 results[idx] = seg

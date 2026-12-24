@@ -551,3 +551,29 @@ class _SeedanceTTIAdapter:
         ratio, res = size_to_ratio_resolution(size)
         return self._c.call_iti_retry(text, model_name, ref_imgs, ratio=ratio, resolution=res,
                                       retry=retry, nothrow=nothrow)
+
+
+def create_ttv_client(args):
+    """按 --ttv-type（默认 env TTV_API_TYPE，缺省 'seedance'）选 TTV（图生视频）后端。
+
+    - 'minimax'：MinimaxClient（metaso 原生 H3 视频协议 /video_generation +
+      /query/video_generation/{id}，参考音频 data URI 可用）；base 复用 TTI
+      （minimax 原生根）地址，未设时回退 -vh/--ttv-host，再缺省 metaso 根。
+    - 其它（默认 'seedance'）：SeedanceClient（Ark 兼容协议），等价
+      seedance.create_client_from_args。
+    返回的客户端都提供 call_ttv_retry（一步式图生视频，dest_path 给出时返回
+    本地路径）与 create_video_task/wait_video_task/download_video（可续跑）。
+    """
+    ttv_type = (getattr(args, 'ttv_type', 'seedance') or 'seedance').lower()
+    if ttv_type == 'minimax':
+        from .minimax import MinimaxClient, DEFAULT_BASE_URL
+        key = (getattr(args, 'ttv_key', None)
+               or getattr(args, 'tti_key', None)
+               or os.environ.get('SEEDANCE_API_KEY'))
+        host = (getattr(args, 'tti_host', None)
+                or getattr(args, 'ttv_host', None)
+                or DEFAULT_BASE_URL)
+        model = getattr(args, 'ttv_model', None) or 'MiniMax-H3'
+        return MinimaxClient(api_key=key, base_url=host, model=model)
+    from .seedance import create_client_from_args
+    return create_client_from_args(args)

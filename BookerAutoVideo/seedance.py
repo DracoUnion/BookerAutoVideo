@@ -711,6 +711,58 @@ class SeedanceClient:
                 time.sleep(2 ** attempt)
         raise SeedanceError(f'下载{what}失败（重试 {max_retries} 次后）：{last_exc}')
 
+    def call_ttv(self, text: str, model_name: Optional[str] = None, *,
+                 duration: int = 8, resolution: str = '1080p', ratio: str = '16:9',
+                 audio: bool = True, first_frame: Optional[str] = None,
+                 last_frame: Optional[str] = None, audio_ref: Optional[str] = None,
+                 ref_images: Optional[List[str]] = None,
+                 dest_path: Optional[str] = None,
+                 timeout: Optional[int] = None, poll_interval: Optional[int] = None,
+                 ) -> Optional[str]:
+        """图生视频一次：提交 → 轮询 →（下载）。dest_path 给出时返回本地视频路径，
+        否则返回视频 URL。失败抛 SeedanceError。
+
+        参数命名与 MinimaxClient.call_ttv 对齐（-vp 统一分发时调用方签名不变）。
+        """
+        task_id = self.create_video_task(
+            text, duration=duration, resolution=resolution, ratio=ratio,
+            audio=audio, model=model_name, first_frame=first_frame,
+            last_frame=last_frame, audio_ref=audio_ref, ref_images=ref_images)
+        url = self.wait_video_task(task_id, timeout=timeout, poll_interval=poll_interval)
+        if dest_path:
+            return self.download_video(url, dest_path)
+        return url
+
+    def call_ttv_retry(self, text: str, model_name: Optional[str] = None, *,
+                       duration: int = 8, resolution: str = '1080p', ratio: str = '16:9',
+                       audio: bool = True, first_frame: Optional[str] = None,
+                       last_frame: Optional[str] = None, audio_ref: Optional[str] = None,
+                       ref_images: Optional[List[str]] = None,
+                       dest_path: Optional[str] = None,
+                       timeout: Optional[int] = None, poll_interval: Optional[int] = None,
+                       retry: int = 3, nothrow: bool = True,
+                       ) -> Optional[str]:
+        """图生视频带重试：成功返回本地路径（dest_path）或视频 URL；
+        失败按 nothrow 决定返回 None 或抛出最后一次异常。
+
+        语义同 call_tti_retry / MinimaxClient.call_ttv_retry。注意：任务一旦
+        提交成功，重试会留下仍在跑（且计费）的孤儿任务，视频类重试次数宜小。
+        """
+        for i in range(retry):
+            try:
+                return self.call_ttv(
+                    text, model_name, duration=duration, resolution=resolution,
+                    ratio=ratio, audio=audio, first_frame=first_frame,
+                    last_frame=last_frame, audio_ref=audio_ref, ref_images=ref_images,
+                    dest_path=dest_path, timeout=timeout, poll_interval=poll_interval)
+            except KeyboardInterrupt:
+                raise
+            except Exception as ex:
+                logger.debug(f'Seedance 图生视频重试 {i + 1}/{retry}: {ex}')
+                if i == retry - 1 and not nothrow:
+                    raise
+        return None
+
     def close(self):
         """关闭底层 HTTP 会话。"""
         try:
